@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鉛蓄電池シミュレーター — pbacid-lab</title>
+<style>
+:root{--bg:#f7f7f5;--fg:#1c1e21;--card:#fff;--line:#d8dade;--accent:#2563eb;--muted:#5b6068}
+html[data-theme=dark]{--bg:#14161a;--fg:#e8eaed;--card:#1e2126;--line:#33373d;--accent:#7aa7ff;--muted:#9aa0a8}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);line-height:1.6}
+main{max-width:980px;margin:0 auto;padding:16px 12px 48px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0}
+canvas{width:100%;height:auto;display:block;border-radius:8px;touch-action:none}
+button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.badge{font-size:.85em;border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.stat b{font-size:1.25em;display:block}
+label{font-size:.9em;color:var(--muted)}
+input[type=range]{width:140px}
+small{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1>鉛蓄電池シミュレーター（車載12V）</h1>
+<p><a href="index.html">← 入口へ</a>　<span class="badge" id="badge">描画方式: 判定中…</span>
+<span class="row" style="display:inline-flex">
+<button data-theme-btn="auto" class="active">端末</button>
+<button data-theme-btn="light">ライト</button>
+<button data-theme-btn="dark">ダーク</button></span></p>
+
+<div class="card">
+<div class="row">
+<button data-preset="crank">クランキング 150A×3秒→停止</button>
+<button data-preset="discharge">放電 10A</button>
+<button data-preset="charge">補充電 −5A</button>
+<button data-preset="dark">暗電流 30mA</button>
+<button data-preset="stop" class="active">停止（OCV収束を見る）</button>
+</div>
+<div class="row">
+<label>電流 <span id="curVal">0</span>A（放電正）<input type="range" id="cur" min="-20" max="200" step="1" value="0"></label>
+<label>温度 <span id="tempVal">25</span>℃<input type="range" id="temp" min="-20" max="45" step="1" value="25"></label>
+<label>緩和τ <span id="tauVal">15</span>分<input type="range" id="tau" min="1" max="120" step="1" value="15"></label>
+<label>速度 ×<span id="speedVal">60</span><input type="range" id="speed" min="1" max="600" step="1" value="60"></label>
+<button id="reset">リセット</button>
+</div>
+<div class="stats">
+<div class="stat"><label>端子電圧</label><b id="vTerm">–</b></div>
+<div class="stat"><label>OCV（収束先）</label><b id="vOcv">–</b></div>
+<div class="stat"><label>OCVとの差</label><b id="vGap">–</b></div>
+<div class="stat"><label>SOC</label><b id="soc">–</b></div>
+<div class="stat"><label>比重</label><b id="sg">–</b></div>
+<div class="stat"><label>経過（シミュレーション）</label><b id="elapsed">–</b></div>
+</div>
+</div>
+
+<div class="card">
+<h2>電極間3D表示（ドラッグで回転）</h2>
+<canvas id="view3d" width="920" height="460"></canvas>
+<small>左: Pb負極板、右: PbO<sub>2</sub>正極板。間の色は硫酸濃度（青=薄い→赤=濃い）。充電で濃い酸が沈む成層化、停止後の濃度均一化が見えます。拡散計算はWebGPUコンピュート（不可時は同じ式のJSフォールバック）。</small>
+</div>
+
+<div class="card">
+<h2>電圧の時間変化（OCVへの収束）</h2>
+<canvas id="chart" width="920" height="320"></canvas>
+<small>実線=端子電圧、破線=OCV。停止後は分極緩和で端子電圧がOCVへ漸近します。放電停止後は下から、充電停止後は上から収束します。</small>
+</div>
+
+<div class="card">
+<h2>モデルの前提</h2>
+<p>教育用モデル。Rustコア <code>pbacid-core</code> と同じ式をJSに置いた原型で、WASM連携はTODO（README参照）。係数は典型オーダー、拡散は無次元スケーリング。セル間ばらつき・ガス発生・劣化進行は未モデル化。</p>
+</div>
+</main>
+
+<script>
+"use strict";
+// ===== テーマ =====
+const mq = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme(mode){
+  const dark = mode==="dark" || (mode==="auto" && mq.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelectorAll("[data-theme-btn]").forEach(b=>b.classList.toggle("active",b.dataset.themeBtn===mode));
+}
+document.querySelectorAll("[data-theme-btn]").forEach(b=>b.onclick=()=>applyTheme(b.dataset.themeBtn));
+applyTheme("auto");
+
+// ===== モデル（Rustコア cell.rs と同じ式） =====
+const P = {cells:6, capAh:45, peukertK:1.20, sgFull:1.265, sgEmpty:1.100,
+  rBase:0.006, rPolFast:0.002, tauFast:5, rPol:0.004, chargeEff:0.90};
+let S;
+function reset(){ S={soc:0.90, polFast:0, pol:0, t:0, hist:[]}; initGrid(); }
+const sg = ()=>P.sgEmpty+(P.sgFull-P.sgEmpty)*S.soc;
+const ocv = ()=>(sg()+0.845)*P.cells;
+function resistance(tempC){
+  return P.rBase*(1+1.5*(1-S.soc)**2)*Math.exp(0.034*(25-tempC));
+}
+function effCap(I){
+  if(I<=0) return P.capAh;
+  return Math.min(P.capAh*((P.capAh/20)/I)**(P.peukertK-1), P.capAh*1.15);
+}
+function stepModel(I, dt, tempC, tauSlow){
+  const dq = I>=0 ? I*dt/3600/effCap(I)*P.capAh : I*dt/3600*P.chargeEff;
+  S.soc = Math.min(1, Math.max(0, S.soc - dq/P.capAh));
+  const relax=(v,r,tau)=>{const tg=I*r; return tg+(v-tg)*Math.exp(-dt/tau);};
+  S.polFast = relax(S.polFast, P.rPolFast, P.tauFast);
+  S.pol = relax(S.pol, P.rPol, tauSlow);
+  S.t += dt;
+}
+const vTerm = (I,tempC)=>ocv()-I*resistance(tempC)-S.polFast-S.pol;
+
+// ===== 拡散グリッド（Rustコア diffusion.rs と同じ式） =====
+const NX=60, NY=36;
+let grid, gridNext;
+function initGrid(){ grid=new Float32Array(NX*NY).fill(1.248); gridNext=new Float32Array(NX*NY); }
+const D=0.10, STRAT=0.02;
+function stepGridJS(I, dt){
+  dt=Math.min(dt, 0.2/D);
+  const src=-I*0.00002*dt*NX;
+  const at=(x,y)=>grid[Math.min(NY-1,Math.max(0,y))*NX+Math.min(NX-1,Math.max(0,x))];
+  for(let y=0;y<NY;y++)for(let x=0;x<NX;x++){
+    const lap=at(x-1,y)+at(x+1,y)+at(x,y-1)+at(x,y+1)-4*at(x,y);
+    let v=at(x,y)+D*dt*lap;
+    if(x===0||x===NX-1)v+=src;
+    gridNext[y*NX+x]=v;
+  }
+  [grid,gridNext]=[gridNext,grid];
+  // 成層化（浮力移流、保存的）
+  let mean=0; for(const v of grid)mean+=v; mean/=grid.length;
+  const k=Math.min(0.5,STRAT*dt), snap=Float32Array.from(grid);
+  for(let y=0;y<NY-1;y++)for(let x=0;x<NX;x++){
+    const flux=k*(snap[(y+1)*NX+x]-mean);
+    grid[y*NX+x]+=flux; grid[(y+1)*NX+x]-=flux;
+  }
+}
+
+// ===== WebGPUコンピュート拡散（不可時はJSフォールバック） =====
+let gpu=null;
+async function initGPU(){
+  try{
+    if(!navigator.gpu) throw new Error("navigator.gpu なし");
+    const adapter=await navigator.gpu.requestAdapter();
+    if(!adapter) throw new Error("アダプタなし");
+    const device=await adapter.requestDevice();
+    const shader=`
+      struct Params{current:f32, dt:f32, nx:u32, ny:u32}
+      @group(0) @binding(0) var<storage,read> src:array<f32>;
+      @group(0) @binding(1) var<storage,read_write> dst:array<f32>;
+      @group(0) @binding(2) var<uniform> p:Params;
+      fn at(x:i32,y:i32)->f32{
+        let cx=clamp(x,0,i32(p.nx)-1); let cy=clamp(y,0,i32(p.ny)-1);
+        return src[u32(cy)*p.nx+u32(cx)];
+      }
+      @compute @workgroup_size(8,8)
+      fn main(@builtin(global_invocation_id) id:vec3<u32>){
+        if(id.x>=p.nx||id.y>=p.ny){return;}
+        let x=i32(id.x); let y=i32(id.y);
+        let lap=at(x-1,y)+at(x+1,y)+at(x,y-1)+at(x,y+1)-4.0*at(x,y);
+        var v=at(x,y)+${D}*p.dt*lap;
+        if(id.x==0u||id.x==p.nx-1u){ v+=-p.current*0.00002*p.dt*f32(p.nx); }
+        dst[id.y*p.nx+id.x]=v;
+      }`;
+    const module=device.createShaderModule({code:shader});
+    const pipeline=await device.createComputePipelineAsync({layout:"auto",compute:{module,entryPoint:"main"}});
+    const size=NX*NY*4;
+    const mk=()=>device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+    const bufs=[mk(),mk()];
+    const uniform=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    const staging=device.createBuffer({size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+    gpu={device,pipeline,bufs,uniform,staging,flip:0};
+    document.getElementById("badge").textContent="描画方式: WebGPUコンピュート拡散＋Canvas投影3D";
+  }catch(e){
+    gpu=null;
+    document.getElementById("badge").textContent="描画方式: JSフォールバック（WebGPU不可: "+e.message+"）";
+  }
+}
+let gpuBusy=false;
+async function stepGridGPU(I,dt){
+  if(gpuBusy) return; gpuBusy=true;
+  const {device,pipeline,bufs,uniform,staging}=gpu;
+  dt=Math.min(dt,0.2/D);
+  device.queue.writeBuffer(bufs[gpu.flip],0,grid);
+  const params=new ArrayBuffer(16), f=new Float32Array(params), u=new Uint32Array(params);
+  f[0]=I; f[1]=dt; u[2]=NX; u[3]=NY;
+  device.queue.writeBuffer(uniform,0,params);
+  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:bufs[gpu.flip]}},
+    {binding:1,resource:{buffer:bufs[1-gpu.flip]}},
+    {binding:2,resource:{buffer:uniform}}]});
+  const enc=device.createCommandEncoder();
+  const pass=enc.beginComputePass();
+  pass.setPipeline(pipeline); pass.setBindGroup(0,bind);
+  pass.dispatchWorkgroups(Math.ceil(NX/8),Math.ceil(NY/8)); pass.end();
+  enc.copyBufferToBuffer(bufs[1-gpu.flip],0,staging,0,NX*NY*4);
+  device.queue.submit([enc.finish()]);
+  await staging.mapAsync(GPUMapMode.READ);
+  grid.set(new Float32Array(staging.getMappedRange()));
+  staging.unmap();
+  gpu.flip=1-gpu.flip; gpuBusy=false;
+  // 成層化はJS側で同じ式を適用（原型の簡略化）
+  let mean=0; for(const v of grid)mean+=v; mean/=grid.length;
+  const k=Math.min(0.5,STRAT*dt), snap=Float32Array.from(grid);
+  for(let y=0;y<NY-1;y++)for(let x=0;x<NX;x++){
+    const flux=k*(snap[(y+1)*NX+x]-mean);
+    grid[y*NX+x]+=flux; grid[(y+1)*NX+x]-=flux;
+  }
+}
+
+// ===== 3D表示（投影＋ペインタ） =====
+let yaw=-0.6, pitch=0.45, dragging=false, lastX=0, lastY=0;
+const c3=document.getElementById("view3d"), ctx3=c3.getContext("2d");
+c3.addEventListener("pointerdown",e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;c3.setPointerCapture(e.pointerId);});
+c3.addEventListener("pointermove",e=>{if(!dragging)return;
+  yaw+=(e.clientX-lastX)*0.01; pitch=Math.min(1.2,Math.max(-0.2,pitch+(e.clientY-lastY)*0.01));
+  lastX=e.clientX;lastY=e.clientY;});
+c3.addEventListener("pointerup",()=>dragging=false);
+function concColor(c){
+  const t=Math.min(1,Math.max(0,(c-1.10)/(1.28-1.10)));
+  const r=Math.round(40+215*t), g=Math.round(90+60*(1-Math.abs(t-0.5)*2)), b=Math.round(220-190*t);
+  return `rgb(${r},${g},${b})`;
+}
+function draw3D(){
+  const W=c3.width,H=c3.height,dark=document.documentElement.dataset.theme==="dark";
+  ctx3.fillStyle=dark?"#101216":"#eef1f5"; ctx3.fillRect(0,0,W,H);
+  const proj=(x,y,z)=>{
+    const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+    let X=x*cy-z*sy, Z=x*sy+z*cy, Y=y*cp-Z*sp; Z=y*sp+Z*cp;
+    const s=560/(3.2+Z);
+    return [W/2+X*s, H/2-Y*s, Z];
+  };
+  const faces=[];
+  const quad=(pts,color)=>{const p=pts.map(q=>proj(...q));
+    faces.push({p,z:p.reduce((a,q)=>a+q[2],0)/4,color});};
+  // 電解液ボクセル（間引き）
+  const SX=20,SY=12,DEPTH=0.55;
+  for(let j=0;j<SY;j++)for(let i=0;i<SX;i++){
+    let sum=0,n=0;
+    for(let y=Math.floor(j*NY/SY);y<Math.floor((j+1)*NY/SY);y++)
+      for(let x=Math.floor(i*NX/SX);x<Math.floor((i+1)*NX/SX);x++){sum+=grid[y*NX+x];n++;}
+    const c=sum/n, x0=-1+2*i/SX, x1=-1+2*(i+1)/SX, y0=-0.75+1.5*j/SY, y1=-0.75+1.5*(j+1)/SY;
+    quad([[x0,y0,DEPTH],[x1,y0,DEPTH],[x1,y1,DEPTH],[x0,y1,DEPTH]],concColor(c));
+    quad([[x0,y1,-DEPTH],[x1,y1,-DEPTH],[x1,y1,DEPTH],[x0,y1,DEPTH]],concColor(c));
+  }
+  // 電極板
+  quad([[-1.12,-0.85,-DEPTH],[-1.02,-0.85,-DEPTH],[-1.02,0.85,-DEPTH],[-1.12,0.85,-DEPTH]],"#8a8f98");
+  quad([[-1.12,-0.85,DEPTH],[-1.02,-0.85,DEPTH],[-1.02,0.85,DEPTH],[-1.12,0.85,DEPTH]],"#6d727b");
+  quad([[1.02,-0.85,-DEPTH],[1.12,-0.85,-DEPTH],[1.12,0.85,-DEPTH],[1.02,0.85,-DEPTH]],"#5b4632");
+  quad([[1.02,-0.85,DEPTH],[1.12,-0.85,DEPTH],[1.12,0.85,DEPTH],[1.02,0.85,DEPTH]],"#7a5c40");
+  faces.sort((a,b)=>b.z-a.z);
+  for(const f of faces){
+    ctx3.beginPath(); f.p.forEach((q,i)=>i?ctx3.lineTo(q[0],q[1]):ctx3.moveTo(q[0],q[1]));
+    ctx3.closePath(); ctx3.fillStyle=f.color; ctx3.globalAlpha=0.92; ctx3.fill();
+  }
+  ctx3.globalAlpha=1; ctx3.fillStyle=dark?"#e8eaed":"#1c1e21"; ctx3.font="16px system-ui";
+  ctx3.fillText("Pb 負極",40,H-16); ctx3.fillText("PbO2 正極",W-110,H-16);
+}
+
+// ===== チャート =====
+const ch=document.getElementById("chart"), ctxc=ch.getContext("2d");
+function drawChart(){
+  const W=ch.width,H=ch.height,dark=document.documentElement.dataset.theme==="dark";
+  ctxc.fillStyle=dark?"#101216":"#fff"; ctxc.fillRect(0,0,W,H);
+  const hist=S.hist; if(hist.length<2)return;
+  const tMax=Math.max(60,hist[hist.length-1].t);
+  let vMin=1e9,vMax=-1e9;
+  for(const h of hist){vMin=Math.min(vMin,h.v,h.o);vMax=Math.max(vMax,h.v,h.o);}
+  const pad=Math.max(0.1,(vMax-vMin)*0.15); vMin-=pad; vMax+=pad;
+  const X=t=>50+(W-70)*t/tMax, Y=v=>H-30-(H-60)*(v-vMin)/(vMax-vMin);
+  ctxc.strokeStyle=dark?"#33373d":"#d8dade"; ctxc.fillStyle=dark?"#9aa0a8":"#5b6068";
+  ctxc.font="13px system-ui";
+  for(let i=0;i<=4;i++){const v=vMin+(vMax-vMin)*i/4;
+    ctxc.beginPath();ctxc.moveTo(50,Y(v));ctxc.lineTo(W-20,Y(v));ctxc.stroke();
+    ctxc.fillText(v.toFixed(2)+"V",4,Y(v)+4);}
+  const line=(key,color,dash)=>{ctxc.beginPath();ctxc.setLineDash(dash);
+    ctxc.strokeStyle=color;ctxc.lineWidth=2;
+    hist.forEach((h,i)=>i?ctxc.lineTo(X(h.t),Y(h[key])):ctxc.moveTo(X(h.t),Y(h[key])));
+    ctxc.stroke();ctxc.setLineDash([]);};
+  line("o",dark?"#9aa0a8":"#888",[6,4]);
+  line("v","#2563eb",[]);
+  ctxc.fillStyle=dark?"#e8eaed":"#1c1e21";
+  ctxc.fillText("端子電圧",60,22); ctxc.fillText("OCV（破線）",150,22);
+  ctxc.fillText("時間 →（最大 "+Math.round(tMax/60)+"分）",W-190,H-8);
+}
+
+// ===== 操作 =====
+const $=id=>document.getElementById(id);
+let current=0, crankUntil=-1;
+function setCurrent(v){current=v;$("cur").value=Math.max(-20,Math.min(200,v));$("curVal").textContent=v;}
+document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("[data-preset]").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  const k=b.dataset.preset;
+  if(k==="crank"){setCurrent(150);crankUntil=S.t+3;}
+  if(k==="discharge")setCurrent(10);
+  if(k==="charge")setCurrent(-5);
+  if(k==="dark")setCurrent(0.03);
+  if(k==="stop")setCurrent(0);
+});
+$("cur").oninput=e=>{current=+e.target.value;$("curVal").textContent=current;};
+$("temp").oninput=e=>$("tempVal").textContent=e.target.value;
+$("tau").oninput=e=>$("tauVal").textContent=e.target.value;
+$("speed").oninput=e=>$("speedVal").textContent=e.target.value;
+$("reset").onclick=()=>{reset();setCurrent(0);};
+
+// ===== ループ =====
+reset(); initGPU();
+let last=performance.now(), histTimer=0;
+function frame(now){
+  const realDt=Math.min(0.1,(now-last)/1000); last=now;
+  const speed=+$("speed").value, tempC=+$("temp").value, tauSlow=+$("tau").value*60;
+  let simDt=realDt*speed;
+  if(crankUntil>0 && S.t>=crankUntil){setCurrent(0);crankUntil=-1;
+    document.querySelectorAll("[data-preset]").forEach(x=>x.classList.toggle("active",x.dataset.preset==="stop"));}
+  // モデルは小刻みに、拡散は代表ステップで
+  const steps=Math.max(1,Math.min(200,Math.ceil(simDt/1)));
+  for(let i=0;i<steps;i++) stepModel(current,simDt/steps,tempC,tauSlow);
+  const gridDt=Math.min(2,simDt*0.05+0.02);
+  if(gpu) stepGridGPU(current,gridDt); else stepGridJS(current,gridDt);
+  histTimer+=realDt;
+  if(histTimer>0.25){histTimer=0;
+    S.hist.push({t:S.t,v:vTerm(current,tempC),o:ocv()});
+    if(S.hist.length>2000)S.hist.splice(0,S.hist.length-2000);}
+  $("vTerm").textContent=vTerm(current,tempC).toFixed(2)+" V";
+  $("vOcv").textContent=ocv().toFixed(2)+" V（"+(ocv()/6).toFixed(3)+"V/セル）";
+  $("vGap").textContent=(vTerm(current,tempC)-ocv()).toFixed(3)+" V";
+  $("soc").textContent=(S.soc*100).toFixed(1)+" %";
+  $("sg").textContent=sg().toFixed(3);
+  $("elapsed").textContent=S.t<3600?Math.floor(S.t/60)+"分"+Math.floor(S.t%60)+"秒"
+    :(S.t/3600).toFixed(1)+"時間";
+  draw3D(); drawChart();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+# pbacid-lab
+
+車載12V鉛蓄電池（6セル直列スターターバッテリー）の原理を学ぶための、
+Rustコア＋WebGPUシミュレーターの学習プロジェクト。
+
+- 原型: Museが構築（2026-12-25）
+- 育成: Claude Code（写経・改造しながら学ぶ前提）
+- 公開: GitHub Pages（原理ドキュメント＋3Dシミュレーター＋cargo doc）
+
+## 何が見えるか
+
+- **OCVへの収束**: クランキングや充放電を止めた後、端子電圧が分極緩和とともに
+  開回路電圧（OCV）へ漸近する過程。放電後は下から、充電後は上から収束する。
+- **硫酸濃度分布**: 電極間の拡散・成層化をWebGPUコンピュートで計算し3D表示。
+- **車載シナリオ**: クランキング150A、補充電、暗電流30mA、休止後OCVによるSOC推定。
+
+## 構成
+
+```text
+crates/pbacid-core/   Rustモデル本体（ゼロ依存）
+  src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
+  src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
+  examples/           CLIデモ（クランキング→OCV収束）
+web/                  GitHub Pages用静的サイト
+  index.html          入口（原理の要点）
+  simulator.html      WebGPU拡散＋3D表示＋電圧カーブ（JSフォールバック付き）
+docs/principles.md    原理ドキュメント
+.github/workflows/    cargo test → cargo doc → Pagesデプロイ
+```
+
+## ローカル実行
+
+```sh
+cargo test                       # ユニットテスト＋doctest
+cargo run --example cranking_ocv # CLIデモ
+cargo doc --open                 # APIドキュメント
+python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
+```
+
+## 学習ロードマップ（読む順番）
+
+1. `docs/principles.md` — 反応式、OCVとSOC、緩和、Peukert、成層化、車載シナリオ表
+2. `crates/pbacid-core/src/lib.rs` — クレート全体像と前提・省略
+3. `crates/pbacid-core/src/cell.rs` — 端子電圧の分解 `V = OCV − I·R − V_pol`、
+   2成分分極（速い/遅い）の緩和。テスト `terminal_voltage_converges_to_ocv_after_stop` が主題
+4. `crates/pbacid-core/src/diffusion.rs` — 陽解法FTCS、ノイマン境界、浮力移流による成層化
+5. `web/simulator.html` — 同じ式のJS版とWebGPUコンピュート版。CPU参照実装との対応を見る
+6. 発展課題（下記TODO）から1つ選んで実装する
+
+## Claude Codeへの引き継ぎメモ
+
+### 前提（事実）
+
+- 対象は車載12V系（6セル）。電圧表示は12V系基本、セル単体値併記。
+- 教育用モデル。係数は典型オーダーで実測値ではない。拡散は無次元スケーリング。
+- Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
+- Web側は単一HTML・外部依存なし。WebGPU不可時はJSフォールバック＋方式バッジ表示。
+- 表示モード切替（端末/ライト/ダーク）付き、黄色は使わない。
+
+### 禁止事項
+
+- 係数や物理量を「実測値」「製品仕様」のように書かない。根拠のない数値を足さない。
+- モデルの前提・省略事項の明記を消さない。
+- テストを弱めて通す変更をしない。物理的妥当性（単調性・保存則・収束）を守る。
+
+### TODO（育成候補、優先順）
+
+1. **WASM連携**: Rustコアを `wasm32-unknown-unknown` の素のcdylib＋手書きグルーで
+   Web側から呼ぶ（wasm-bindgen導入は要否を検討してから）。原型ではJSに同じ式を置いた。
+2. 拡散グリッドの勾配指標と緩和時定数τの連動（`set_relaxation_tau_s` は用意済み）。
+3. WebGPU側で成層化もコンピュート化（現状は拡散のみGPU、成層化はJS）。
+4. 実測データとの比較（OCV-SOC曲線、クランキング電圧波形）。出典を明記すること。
+5. サルフェーション・容量劣化の簡易モデル化。
+6. セル間ばらつきとバランス崩れの表現。
+
+## ライセンス
+
+MIT（LICENSE参照）

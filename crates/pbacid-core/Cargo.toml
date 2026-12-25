@@ -1,0 +1,12 @@
+[package]
+name = "pbacid-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "車載鉛蓄電池（12Vスターターバッテリー）の教育用シミュレーションモデル。OCV収束（緩和）・Peukert効果・硫酸拡散を含む。"
+documentation = "https://harukikiya.github.io/pbacid-lab/api/pbacid_core/"
+repository = "https://github.com/harukikiya/pbacid-lab"
+
+[dependencies]
+# 原型ではゼロ依存。学習しやすさと移植性（将来のWASM化）を優先する。
