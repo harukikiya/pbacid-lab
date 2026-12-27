@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "pbacid-core"
 version = "0.1.0"
+
+[[package]]
+name = "pbacid-wasm"
+version = "0.1.0"
+dependencies = [
+ "pbacid-core",
+]
