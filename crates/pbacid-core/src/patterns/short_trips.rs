@@ -45,6 +45,12 @@ pub struct TripPoint {
     pub drove: bool,
 }
 
+/// `drive_min` 分走ったあとに、満充電までの足りない量が何割残るか。
+pub fn shortfall_kept(temperature_c: f64, drive_min: f64) -> f64 {
+    let cold = (-0.034 * (25.0 - temperature_c)).exp();
+    (-BatteryParams::automotive_12v().charge_efficiency * cold * drive_min / 60.0).exp()
+}
+
 impl ShortTrips {
     /// 停めておく（暗電流で減る）。
     fn park(&self, soc: f64, hours: f64) -> f64 {
@@ -57,10 +63,7 @@ impl ShortTrips {
     fn drive(&self, soc: f64) -> f64 {
         let mut b = battery_at(soc, self.temperature_c);
         b.step(CRANK_A, CRANK_S);
-        let p = BatteryParams::automotive_12v();
-        let cold = (-0.034 * (25.0 - self.temperature_c)).exp();
-        let hours = self.drive_min / 60.0;
-        1.0 - (1.0 - b.soc()) * (-p.charge_efficiency * cold * hours).exp()
+        1.0 - (1.0 - b.soc()) * shortfall_kept(self.temperature_c, self.drive_min)
     }
 
     /// 残量 `soc` から1日ぶん進める。`log` には出来事ごとの点を足す。
