@@ -46,7 +46,7 @@ small{color:var(--muted)}
 <div class="row">
 <label>電流 <span id="curVal">0</span>A（放電正）<input type="range" id="cur" min="-20" max="200" step="1" value="0"></label>
 <label>温度 <span id="tempVal">25</span>℃<input type="range" id="temp" min="-20" max="45" step="1" value="25"></label>
-<label>緩和τ <span id="tauVal">15</span>分<input type="range" id="tau" min="1" max="120" step="1" value="15"></label>
+<label>緩和τ（基準） <span id="tauVal">15</span>分<input type="range" id="tau" min="1" max="120" step="1" value="15"></label>
 <label>速度 ×<span id="speedVal">60</span><input type="range" id="speed" min="1" max="600" step="1" value="60"></label>
 <button id="reset">リセット</button>
 </div>
@@ -54,6 +54,7 @@ small{color:var(--muted)}
 <div class="stat"><label>端子電圧</label><b id="vTerm">–</b></div>
 <div class="stat"><label>OCV（収束先）</label><b id="vOcv">–</b></div>
 <div class="stat"><label>OCVとの差</label><b id="vGap">–</b></div>
+<div class="stat"><label>実効τ（濃度勾配と連動）</label><b id="tauEff">–</b></div>
 <div class="stat"><label>SOC</label><b id="soc">–</b></div>
 <div class="stat"><label>比重</label><b id="sg">–</b></div>
 <div class="stat"><label>経過（シミュレーション）</label><b id="elapsed">–</b></div>
@@ -142,6 +143,25 @@ function stepGridJS(I, dt){
     const flux=k*(snap[(y+1)*NX+x]-mean);
     grid[y*NX+x]+=flux; grid[(y+1)*NX+x]-=flux;
   }
+}
+
+// ===== 勾配→τの連動（Rustコア diffusion.rs と同じ式・同じ係数） =====
+// gradientMetric()  ⇔ DiffusionGrid::gradient_metric（隣接差のRMS）
+// relaxationTau()   ⇔ DiffusionGrid::relaxation_tau_s
+// TAU_GRADIENT_*    ⇔ 同名の定数。教育用に置いた値で、実測値ではない。
+const TAU_GRADIENT_GAIN=1.0, TAU_GRADIENT_HALF=0.01;
+function gradientMetric(){
+  let sum=0, n=0;
+  for(let y=0;y<NY;y++)for(let x=0;x<NX;x++){
+    const c=grid[y*NX+x];
+    if(x+1<NX){const d=grid[y*NX+x+1]-c; sum+=d*d; n++;}
+    if(y+1<NY){const d=grid[(y+1)*NX+x]-c; sum+=d*d; n++;}
+  }
+  return Math.sqrt(sum/n);
+}
+function relaxationTau(tauBase){
+  const g=gradientMetric();
+  return tauBase*(1+TAU_GRADIENT_GAIN*g/(g+TAU_GRADIENT_HALF));
 }
 
 // ===== WebGPUコンピュート拡散（不可時はJSフォールバック） =====
@@ -329,7 +349,10 @@ reset(); initGPU();
 let last=performance.now(), histTimer=0;
 function frame(now){
   const realDt=Math.min(0.1,(now-last)/1000); last=now;
-  const speed=+$("speed").value, tempC=+$("temp").value, tauSlow=+$("tau").value*60;
+  const speed=+$("speed").value, tempC=+$("temp").value;
+  // スライダーは基準τ。拡散グリッドの勾配が大きいほど実効τが長くなる
+  // （Rust側の bat.set_relaxation_tau_s(grid.relaxation_tau_s(tau_base_s)) に対応）
+  const tauSlow=relaxationTau(+$("tau").value*60);
   let simDt=realDt*speed;
   if(crankUntil>0 && S.t>=crankUntil){setCurrent(0);crankUntil=-1;
     document.querySelectorAll("[data-preset]").forEach(x=>x.classList.toggle("active",x.dataset.preset==="stop"));}
@@ -345,6 +368,7 @@ function frame(now){
   $("vTerm").textContent=vTerm(current,tempC).toFixed(2)+" V";
   $("vOcv").textContent=ocv().toFixed(2)+" V（"+(ocv()/6).toFixed(3)+"V/セル）";
   $("vGap").textContent=(vTerm(current,tempC)-ocv()).toFixed(3)+" V";
+  $("tauEff").textContent=(tauSlow/60).toFixed(1)+" 分";
   $("soc").textContent=(S.soc*100).toFixed(1)+" %";
   $("sg").textContent=sg().toFixed(3);
   $("elapsed").textContent=S.t<3600?Math.floor(S.t/60)+"分"+Math.floor(S.t%60)+"秒"
