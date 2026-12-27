@@ -406,7 +406,93 @@ const sulfation = {
     "放置中の自己放電、弱い電流での回復充電、極板の脱落や腐食は入れていません。"],
 };
 
-const PATTERNS=[coldCrank,parked,shortTrips,sulfation];
+// ===== パターン5: 成層化（stratification.rs） =====
+const NX=16, NY=20, DT=20, SINK=0.2;
+const KX=NX*NX/(4*Math.PI**2*900)*DT;                         // 横: 15分でならされる
+const KY_REST=NY*NY/(Math.PI**2*(0.114**2/(Math.PI**2*3e-9)))*DT; // 縦: 約5日でならされる
+const KY_MIX=NY*NY/(Math.PI**2*3600)*DT;                      // 縦: かき混ぜると1時間（仮定）
+function acidStep(e,I,mixing){
+  // 1. 残量の変化と同じだけ、両端の列に硫酸を配る。平均はいつも残量と一致する
+  const ah=I*DT/3600, next=clamp(e.soc-(I>0?ah:ah*P.chargeEff)/P.capAh,0,1);
+  const src=(P.sgFull-P.sgEmpty)*(next-e.soc)*NX/2; e.soc=next;
+  let c=e.c, o=e.tmp;
+  for(let y=0;y<NY;y++){c[y*NX]+=src; c[y*NX+NX-1]+=src;}
+  // 2. 拡散
+  const ky=mixing?KY_MIX:KY_REST;
+  for(let y=0;y<NY;y++)for(let x=0;x<NX;x++){const i=y*NX+x, v=c[i];
+    o[i]=v+KX*((x?c[i-1]:v)+(x<NX-1?c[i+1]:v)-2*v)+ky*((y?c[i-NX]:v)+(y<NY-1?c[i+NX]:v)-2*v);}
+  // 3. 濃い液は下の段の平均より濃いあいだ沈み、薄い液は上の段の平均より薄いあいだ浮く
+  c.set(o);
+  let low=0; for(let x=0;x<NX;x++)low+=o[x]; low/=NX;
+  for(let y=0;y<NY-1;y++){
+    let up=0; for(let x=0;x<NX;x++)up+=o[(y+1)*NX+x]; up/=NX;
+    for(let x=0;x<NX;x++){const i=y*NX+x, a=Math.max(0,o[i+NX]-low), b=Math.max(0,up-o[i]);
+      const flux=SINK*DT*(a*a+b*b); c[i]+=flux; c[i+NX]-=flux;}
+    low=up;
+  }
+}
+const acidBand = (c,from,to)=>{let s=0; for(let i=from*NX;i<to*NX;i++)s+=c[i]; return s/((to-from)*NX);};
+function acidRun(I,days,mix){
+  const e={soc:0.4,c:new Float64Array(NX*NY).fill(sgOf(0.4)),tmp:new Float64Array(NX*NY)}, log=[];
+  const snap=(phase,frac,hours)=>log.push({phase,frac,hours,c:Float64Array.from(e.c),top:acidBand(e.c,NY-NY/5,NY),bottom:acidBand(e.c,0,NY/5),mean:sgOf(e.soc)});
+  const go=(phase,I,hours,mixing,shots)=>{const n=Math.round(hours*3600/DT); let done=0;
+    for(let k=1;k<=shots;k++){const to=Math.round(n*k/shots); for(;done<to;done++)acidStep(e,I,mixing); snap(phase,k/shots,hours*k/shots);}};
+  snap(0,0,0); go(0,-I,30/I,false,36);
+  if(days) go(1,0,days*24,false,36);
+  if(mix) go(2,0,2,true,24);
+  return log;
+}
+// 比重1.16を薄い水色、1.31を濃紺にする。間は青を通る
+const acidColor = v=>{const t=clamp((v-1.16)/0.15,0,1)*2, k=t<1?0:1, S=[[220,235,253],[72,140,228],[10,34,78]];
+  return `rgb(${S[k].map((q,j)=>Math.round(q+(S[k+1][j]-q)*(t-k))).join(",")})`;};
+const PHASES=["充電","放置","かき混ぜ"];
+const stratification = {
+  id:"stratification", name:"成層化",
+  sliders:[
+    {key:"amp",label:"充電の電流",min:2,max:10,step:1,value:5,show:v=>v+"A"},
+    {key:"days",label:"充電してから置く日数",min:0,max:10,step:1,value:3,show:v=>v+"日"},
+    {key:"mix",label:"最後に2時間かき混ぜる",toggle:true,value:0,show:v=>v?"する":"しない"}],
+  presets:[["静かに充電して置く",{amp:5,days:3,mix:0}],["速く充電する",{amp:10,days:3,mix:0}],
+    ["ゆっくり充電する",{amp:2,days:3,mix:0}],["最後にかき混ぜる",{amp:10,days:1,mix:1}]],
+  run:p=>({log:acidRun(p.amp,p.days,p.mix)}),
+  steps:r=>r.log.length, focus:r=>36,
+  tile:r=>`充電しただけで、上と下の比重に${(r.log[36].bottom-r.log[36].top).toFixed(2)}の差がつく`,
+  headline:(p,r)=>{const a=r.log[36], e=r.log.at(-1), d=q=>(q.bottom-q.top).toFixed(3);
+    return `充電を終えたとき、上と下の比重の差は${d(a)}です。`+(p.mix?`かき混ぜると${d(e)}まで縮みます。`:p.days?`${p.days}日置いても、まだ${d(e)}残ります。`:"");},
+  now:(p,r,i)=>{const q=r.log[i], est=v=>{const s=(v-P.sgEmpty)/(P.sgFull-P.sgEmpty); return s>1.005?"100%超":pct(s);};
+    const t=q.phase===1?f1(q.hours/24)+"日":f1(q.hours)+"時間";
+    return `${PHASES[q.phase]} ${t}　本当の残量 ${est(q.mean)}　上の液で測ると ${est(q.top)}、下の液なら ${est(q.bottom)}`;},
+  cap1:"極板の間の液。色が濃いほど、硫酸が濃い",
+  fig1(p,r,i,w){
+    const q=r.log[i], h=236, pl=14, L=22+pl, R=w-112-pl, cw=(R-L)/NX, chh=(h-30)/NY;
+    let cells=""; for(let y=0;y<NY;y++)for(let x=0;x<NX;x++)
+      cells+=`<rect x="${f1(L+x*cw)}" y="${f1(4+(NY-1-y)*chh)}" width="${f1(cw+.6)}" height="${f1(chh+.6)}" fill="${acidColor(q.c[y*NX+x])}"/>`;
+    const tag=(y,n,v)=>`<path class="ref" d="M${R+pl+4} ${y}h10"/>`+text(R+pl+20,y-3,n)+text(R+pl+20,y+15,v.toFixed(3),"ink");
+    return svg(w,h,"硫酸の濃さの分布",cells
+      +rect(L-pl,4,pl-1,NY*chh,"fill:var(--lead)",'rx="3"')+rect(R+1.5,4,pl-1,NY*chh,"fill:var(--oxide)",'rx="3"')
+      +text(L-pl,h-8,"負極")+text(R+pl,h-8,"正極","","end")
+      +tag(4+NY*chh*0.1,"上の比重",q.top)+tag(4+NY*chh*0.5,"平均",q.mean)+tag(4+NY*chh*0.9,"下の比重",q.bottom));
+  },
+  cap2:"上、平均、下の比重の動き。段階ごとに横軸の縮尺が違う",
+  fig2(p,r,i,w){
+    const h=216, share=[1,p.days?1:0,p.mix?0.6:0], tot=share[0]+share[1]+share[2];
+    const x0=[0,share[0],share[0]+share[1]], at=q=>x0[q.phase]+share[q.phase]*q.frac;
+    const F=frame(w,h,[0,tot],[1.14,1.34],[],[1.15,1.20,1.25,1.30],null,v=>v.toFixed(2));
+    const names=["充電 "+f1(30/p.amp)+"時間","放置 "+p.days+"日","かき混ぜ"], q=r.log[i];
+    const L=k=>r.log.map(q=>[F.X(at(q)),F.Y(q[k])]), hot=r.log[36], xm=F.X(share[0]);
+    return svg(w,h,"比重の時間変化",F.grid+share.map((s,k)=>s?(k?vline(F.X(x0[k]),F.top,F.bottom):"")+text(F.X(x0[k]+s/2),h-8,names[k],"","middle"):"").join("")
+      +progress(L("mean"),i,"ref")+progress(L("top"),i,"main")+progress(L("bottom"),i,"main")
+      +text(xm-6,F.Y(hot.bottom)-9,"下","ink halo","end")+text(xm-6,F.Y(hot.top)+20,"上","ink halo","end")
+      +dot(F.X(at(q)),F.Y(q.top),"var(--accent)")+dot(F.X(at(q)),F.Y(q.bottom),"var(--accent)"));
+  },
+  why:"充電すると、極板のすぐ横に濃い硫酸ができます。重いので、横に広がりきる前に沈みます。極板の間の狭いすき間は1時間ほどで均一になりますが、上下は距離が長く、拡散だけでは何日もかかります。上の液を比重計で測ると、残量を低く読んでしまいます。",
+  limits:["いまのシミュレーターの格子とは別の計算です。硫酸の出入りを残量の変化と一致させ、10Aで3時間放電しても、水の比重1.0を下回らないことを確かめています。",
+    "上下にならされる時間は、電極の高さ114mmと拡散係数3×10⁻⁹m²/s（PyBaMMのSulzer2019）から約5日と計算しました。",
+    "沈む強さと、かき混ぜで均一になる時間（1時間）は仮定です。上下の差が、測定例の0.087（米国特許11557815の試験）と同じ桁になるように置きました。",
+    "残量40%から満充電まで入れる設定です。充電の終わりに出るガスの自然なかき混ぜ、正極と負極の違い、上下の差で流れる電流は省いています。"],
+};
+
+const PATTERNS=[coldCrank,parked,shortTrips,sulfation,stratification];
 
 // ===== 画面 =====
 const $ = id=>document.getElementById(id);
@@ -479,6 +565,7 @@ function thumbnail(q,r){
     "short-trips":()=>spark(r.log.slice(0,72).map(p=>[X(p.day,14),Y(p.soc,0.78,0.95)]),"main"),
     "sulfation":()=>range(60,k=>{const x=4+(k%15)*9, y=4+Math.floor(k/15)*12.6; return k<60-Math.round(r.log.at(-1).h*60)?rect(x,y,7,10,"fill:var(--accent)",'rx="1.5"')
       :`<path d="M${x+3.5} ${y}L${x+7} ${y+5}L${x+3.5} ${y+10}L${x} ${y+5}Z" style="fill:var(--bad)"/>`;}).join(""),
+    "stratification":()=>range(NY,y=>rect(18,2+(NY-1-y)*2.6,104,3,`fill:${acidColor(acidBand(r.log[36].c,y,y+1))}`)).join("")+rect(8,2,8,52,"fill:var(--lead)")+rect(124,2,8,52,"fill:var(--oxide)"),
   }[q.id];
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" style="display:block">${body()}</svg>`;
 }
