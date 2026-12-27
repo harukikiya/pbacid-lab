@@ -13,6 +13,9 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
   開回路電圧（OCV）へ漸近する過程。放電後は下から、充電後は上から収束する。
 - **硫酸濃度分布**: 電極間の拡散・成層化をWebGPUコンピュートで計算し3D表示。
 - **車載シナリオ**: クランキング150A、補充電、暗電流30mA、休止後OCVによるSOC推定。
+- **WebGPUで見る鉛蓄電池**: 電解液を数十万マスの立体のまま計算し、好きな所で切って
+  濃さの偏りを見る。もう1つは、気温と最初の残量だけが違う26万台を1年ぶん計算し、
+  始動できる境目を地図にする。
 - **6つの現象**: 寒い朝の始動、暗電流の放置、ちょい乗り、サルフェーション、成層化、
   弱いセル。1つの現象に絞り、条件を変えると結果がその場で変わる。
 
@@ -21,15 +24,19 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
 ```text
 crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/patterns/       現象を1つに絞った計算（6つ、patterns.html の参照実装）
+  src/volume.rs       立体の電解液（app の見方1の参照実装）
+  src/fleet.rs        電池の大群（app の見方2の参照実装）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
   examples/           CLIデモ（クランキング→OCV収束）
-web/                  GitHub Pages用静的サイト
+crates/pbacid-wasm/   Rustの計算をブラウザから呼ぶ窓口（計算は書かない）
+app/                  WebGPUで見る鉛蓄電池（TypeScript＋WGSL＋Vite、読む順番は app/README.md）
+web/                  GitHub Pages用静的サイト（1ファイルずつ完結）
   index.html          入口（原理の要点）
   simulator.html      WebGPU拡散＋3D表示＋電圧カーブ（JSフォールバック付き）
   patterns.html       6つの現象を1つずつ触る（JSのみ、計算は patterns/ と同じ式）
 docs/principles.md    原理ドキュメント
-.github/workflows/    cargo test → cargo doc → Pagesデプロイ
+.github/workflows/    cargo test → cargo doc → app のビルド → Pagesデプロイ
 ```
 
 ## ローカル実行
@@ -40,6 +47,12 @@ cargo run --example cranking_ocv # CLIデモ
 cargo run --example patterns     # CLIデモ（6つの現象の要点）
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
+
+# WebGPUの画面（最初の1回だけ上の2行）
+rustup target add wasm32-unknown-unknown
+(cd app && npm install)
+(cd app && npm run dev)          # http://localhost:5173
+(cd app && npm test)             # GPUの計算をRustと突き合わせる
 ```
 
 ## 学習ロードマップ（読む順番）
@@ -53,7 +66,9 @@ python3 -m http.server -d web    # シミュレーター（http://localhost:8000
 6. `crates/pbacid-core/src/patterns/` と `web/patterns.html` — 現象ごとに1ファイル。
    `cold_crank` → `parked` → `short_trips` → `sulfation` → `weak_cell` → `stratification` の
    順がやさしい。Rustを1つ写したら、JSの同じ名前の節を写して数字を見比べる
-7. 発展課題（下記TODO）から1つ選んで実装する
+7. `app/` — 計算（Rust）、GPU（WGSL）、画面（TypeScript）を別のファイルに分けた版。
+   `app/README.md` の順に読む
+8. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
 
@@ -62,7 +77,11 @@ python3 -m http.server -d web    # シミュレーター（http://localhost:8000
 - 対象は車載12V系（6セル）。電圧表示は12V系基本、セル単体値併記。
 - 教育用モデル。係数は典型オーダーで実測値ではない。拡散は無次元スケーリング。
 - Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
-- Web側は単一HTML・外部依存なし。WebGPU不可時はJSフォールバック＋方式バッジ表示。
+- `web/` は単一HTML・外部依存なし。`app/` は役割ごとにファイルを分け、Viteでまとめる。
+  動くときに読み込む外部のコードはどちらにもない（`app/` の依存は開発用だけ）。
+- 新しい計算はRustに書き、`app/` からWASMで呼ぶ。WGSLには同じ式を書き、係数はRustから渡す。
+  両方の値が合うことを `npm test` で確かめる。
+- WebGPU不可時は、`web/` はJS、`app/` はWASMで計算し、代わりの表示と方式バッジを出す。
 - 表示モード切替（端末/ライト/ダーク）付き、黄色は使わない。
 
 ### 禁止事項
@@ -73,6 +92,8 @@ python3 -m http.server -d web    # シミュレーター（http://localhost:8000
 
 ### TODO（育成候補、優先順）
 
+`app/` では1と3が済んでいる。`web/` の2ページは、JSに同じ式を置いたまま。
+
 1. **WASM連携**: Rustコアを `wasm32-unknown-unknown` の素のcdylib＋手書きグルーで
    Web側から呼ぶ（wasm-bindgen導入は要否を検討してから）。原型ではJSに同じ式を置いた。
 2. 拡散グリッドの勾配指標と緩和時定数τの連動（`set_relaxation_tau_s` は用意済み）。
@@ -82,6 +103,8 @@ python3 -m http.server -d web    # シミュレーター（http://localhost:8000
    残りは、硬くなる時定数を実測に合わせること、放置と走行の計算に組み込むこと。
 6. セル間ばらつき: `patterns/weak_cell.rs` に放電側を入れた。
    残りは、充電を繰り返したときのバランス崩れ。
+7. `web/simulator.html` の格子は、長く放電すると比重がマイナスになる（硫酸の出入りが
+   SOCと無関係なため）。`app/` の見方1は別の式なので、水を下回らない。
 
 ## ライセンス
 
