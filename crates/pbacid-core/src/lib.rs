@@ -51,3 +51,4 @@
 
 pub mod cell;
 pub mod diffusion;
+pub mod patterns;

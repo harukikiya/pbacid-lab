@@ -1,0 +1,74 @@
+//! 見たい現象を1つに絞ったシミュレーション（`web/patterns.html` の参照実装）。
+//!
+//! 本体の [`crate::cell::Battery`] は「電流を流して電圧を見る」汎用のモデル。
+//! ここでは条件を決めると最後まで計算し、経過を並べて返す。画面側は返ってきた
+//! 経過を描くだけなので、同じ式をJSに写しても数値で突き合わせられる。
+//!
+//! ## ここで足した仮定
+//!
+//! 本体の式と係数はそのまま使い、足りないものだけを足している。
+//!
+//! - [`exhaustion_drop_v`] は、残量が尽きる直前の電圧の落ち込み。Shepherdの式の
+//!   `K·I·(1−s)/s` の形を借りた。係数は本体の分極抵抗と同じ桁に置いた仮定。
+//! - [`crank_pass_v`] は、始動の合否の目安。DENSOの整備資料にある負荷試験の表。
+//!   試験は「CCAの半分の電流を15秒」なので、ここでの150A×3秒とは条件が違う。
+
+/// 残量が尽きる直前の落ち込みの係数 (Ω、バッテリー全体)。仮定値。
+pub const EXHAUSTION_OHM: f64 = 0.002;
+
+/// 残量が尽きる直前の電圧の落ち込み (V)。放電中だけ効く。
+///
+/// `s` が1のとき0で、0に近づくほど急に大きくなる。本体のOCVはSOC=0でも
+/// 約11.7Vあるため、この項がないと空の電池でも始動できることになってしまう。
+pub fn exhaustion_drop_v(current_a: f64, soc: f64) -> f64 {
+    if current_a <= 0.0 { return 0.0; }
+    let s = soc.clamp(1e-3, 1.0);
+    EXHAUSTION_OHM * current_a * (1.0 - s) / s
+}
+
+/// 負荷試験の合格電圧の表（温度℃, 電圧V）。DENSOの整備資料より。
+/// 元の表は華氏10度刻みで、ここでは摂氏の併記をそのまま使う。
+const PASS_TABLE: [(f64, f64); 8] = [
+    (-17.8, 8.5), (-12.0, 8.7), (-7.0, 8.9), (-1.0, 9.1),
+    (4.0, 9.3), (10.0, 9.4), (16.0, 9.5), (21.0, 9.6),
+];
+
+/// 始動の合否の目安にする電圧 (V)。表の間は直線でつなぎ、外は端の値を使う。
+pub fn crank_pass_v(temperature_c: f64) -> f64 {
+    let first = PASS_TABLE[0];
+    if temperature_c <= first.0 { return first.1; }
+    for w in PASS_TABLE.windows(2) {
+        let ((t0, v0), (t1, v1)) = (w[0], w[1]);
+        if temperature_c <= t1 {
+            return v0 + (v1 - v0) * (temperature_c - t0) / (t1 - t0);
+        }
+    }
+    PASS_TABLE[PASS_TABLE.len() - 1].1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exhaustion_drop_grows_as_soc_falls() {
+        let mut prev = -1.0;
+        for i in (1..=10).rev() {
+            let v = exhaustion_drop_v(10.0, i as f64 / 10.0);
+            assert!(v > prev);
+            prev = v;
+        }
+        assert_eq!(exhaustion_drop_v(10.0, 1.0), 0.0);
+        assert_eq!(exhaustion_drop_v(-10.0, 0.1), 0.0, "充電中は効かない");
+    }
+
+    #[test]
+    fn pass_voltage_follows_table() {
+        assert!((crank_pass_v(21.0) - 9.6).abs() < 1e-12);
+        assert!((crank_pass_v(-1.0) - 9.1).abs() < 1e-12);
+        assert_eq!(crank_pass_v(40.0), 9.6);
+        assert_eq!(crank_pass_v(-30.0), 8.5);
+        let mid = crank_pass_v(7.0);
+        assert!(mid > 9.3 && mid < 9.4);
+    }
+}
