@@ -233,7 +233,56 @@ const coldCrank = {
     "始動の瞬間の突入電流、回転にともなう脈動、放電による発熱は省いています。"],
 };
 
-const PATTERNS=[coldCrank];
+// ===== パターン2: 暗電流の放置（parked.rs） =====
+const PARK_DAYS=125;
+const selfDischarge = T=>0.03/30*2**((T-20)/10); // 1日あたり。20℃で月3%、10℃で2倍
+function parkedRun(darkA,T,soc,crankA){
+  return range(PARK_DAYS+1,day=>{
+    if(day>0) soc=Math.max(0,drain(soc,darkA,86400)-selfDischarge(T));
+    return {day,soc,v:crankMin(soc,T,crankA),ok:crankPasses(soc,T,crankA)};});
+}
+const parked = {
+  id:"parked", name:"暗電流の放置",
+  sliders:[
+    {key:"dark",label:"暗電流",min:10,max:300,step:10,value:50,show:v=>v+"mA"},
+    {key:"temp",label:"気温",min:-10,max:40,step:1,value:10,show:deg},
+    {key:"soc",label:"停めたときの残量",min:50,max:100,step:5,value:90,show:v=>v+"%"}],
+  presets:[["30mAの車",{dark:30,temp:10,soc:90}],["後付け機器あり",{dark:100,temp:10,soc:90}],
+    ["真冬に30mA",{dark:30,temp:-5,soc:90}],["真夏に30mA",{dark:30,temp:35,soc:90}]],
+  run:p=>{const days=parkedRun(p.dark/1000,p.temp,p.soc/100,150), bad=days.findIndex(d=>!d.ok);
+    return {days, last:bad<0?PARK_DAYS:bad-1};},
+  steps:r=>r.days.length, focus:r=>Math.max(0,r.last),
+  tile:r=>`50mAでも、${r.last}日を過ぎると始動の目安を割る`,
+  headline:(p,r)=>r.last<0 ? "停めたその日から、始動の目安を割っています。"
+    : r.last>=PARK_DAYS ? `${PARK_DAYS}日たっても、まだ始動の目安を保てます。`
+    : `${r.last}日目までは始動の目安を保てます。そのときの残量は${pct(r.days[r.last].soc)}です。`,
+  now:(p,r,i)=>{const d=r.days[i]; return `${d.day}日目　残量 ${pct(d.soc)}　この日に始動すると ${Math.max(0,d.v).toFixed(1)}V（目安 ${f1(crankPass(p.temp))}V）`;},
+  cap1:"停めてからの日数のカレンダー。1マスが1日で、青は始動の目安を保てる日",
+  fig1(p,r,i,w){
+    const N=14, L=34, g=3, c=(w-L)/N, h=c*9+4;
+    return svg(w,h,"日ごとの始動の合否",r.days.map(d=>{
+      const x=L+(d.day%N)*c, y=2+Math.floor(d.day/N)*c, s=c-g, seen=d.day<=i;
+      const box=rect(x,y,s,s,`fill:var(--${d.ok?"accent":"bad"});opacity:${(seen?(d.ok?0.3+0.7*d.soc:0.75):0.14).toFixed(2)}`,'rx="4"');
+      const cross=!d.ok&&seen?`<path d="M${f1(x+s*.32)} ${f1(y+s*.32)}L${f1(x+s*.68)} ${f1(y+s*.68)}M${f1(x+s*.68)} ${f1(y+s*.32)}L${f1(x+s*.32)} ${f1(y+s*.68)}" style="stroke:var(--card);stroke-width:2;stroke-linecap:round"/>`:"";
+      const mark=d.day===i?rect(x-1,y-1,s+2,s+2,"fill:none;stroke:var(--fg);stroke-width:2.5",'rx="5"'):"";
+      return box+cross+mark;}).join("")
+      +range(9,k=>text(L-6,2+k*c+c/2+3,k*N,"","end")).join(""));
+  },
+  cap2:"残量の減り方。点線は、始動の目安を割りはじめる日",
+  fig2(p,r,i,w){
+    const h=200, F=frame(w,h,[0,PARK_DAYS],[0,1],[0,30,60,90,120],[0,0.25,0.5,0.75,1],v=>v+"日",pct);
+    const pts=r.days.map(d=>[F.X(d.day),F.Y(d.soc)]), d=r.days[i], cut=r.last+1;
+    return svg(w,h,"残量の時間変化",F.grid
+      +(r.last<PARK_DAYS?line([[F.X(cut),F.top],[F.X(cut),F.bottom]],"lim")+text(F.X(cut)+(cut>90?-6:6),F.top+12,cut+"日目","halo",cut>90?"end":"start"):"")
+      +progress(pts,i,"main")+dot(F.X(d.day),F.Y(d.soc),d.ok?"var(--accent)":"var(--bad)"));
+  },
+  why:"30mAでも、1日で0.72Ah減ります。45Ahの電池なら約1.4%です。そこに、暑いほど速くなる自己放電が重なります。寒い日は減り方こそ遅いものの、始動に必要な残量が増えるので、日数は短くなることがあります。",
+  limits:["自己放電は、20℃で1か月に約3%、10℃上がるごとに約2倍としました（Battery Universityの記述より）。電池の種類や古さで大きく変わります。",
+    "合否は「その日に150Aで3秒始動したら」という仮の計算で、始動ぶんの残量は減らしていません。",
+    "気温は毎日同じとしています。放置中に進むサルフェーションは入れていません。"],
+};
+
+const PATTERNS=[coldCrank,parked];
 
 // ===== 画面 =====
 const $ = id=>document.getElementById(id);
@@ -302,6 +351,7 @@ function thumbnail(q,r){
   const X=(k,n)=>4+(W-8)*k/n, Y=(v,lo,hi)=>H-4-(H-8)*(v-lo)/(hi-lo);
   const body={
     "cold-crank":()=>spark(r.warm.map((p,k)=>[X(k,r.warm.length),Y(p.v,9,13)]),"ref")+spark(r.now.map((p,k)=>[X(k,r.now.length),Y(p.v,9,13)]),"main"),
+    "parked":()=>range(30,k=>rect(4+(k%10)*13.4,3+Math.floor(k/10)*17.6,11,14,`fill:var(--${r.days[k].ok?"accent":"bad"})`,'rx="3"')).join(""),
   }[q.id];
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" style="display:block">${body()}</svg>`;
 }
