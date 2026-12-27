@@ -1,0 +1,17 @@
+{
+  "name": "pbacid-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "cargo build -p pbacid-wasm --release --target wasm32-unknown-unknown",
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc && vite build",
+    "test": "npm run wasm && vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "webgpu": "^0.6.2"
+  }
+}

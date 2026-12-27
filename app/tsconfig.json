@@ -1,0 +1,23 @@
+// TypeScriptの型の検査の設定（このファイルはコメントを書けるJSON）。
+// TypeScriptは「型の付いたJavaScript」。ブラウザは型を読めないので、動かす前に取りのぞく。
+// ここでは型の検査だけをtscに任せ、取りのぞいて1つにまとめるのはViteがする。
+{
+  "compilerOptions": {
+    // 使ってよいJavaScriptの新しさ
+    "target": "ES2023",
+    // import / export を、まとめ役（Vite）が読む前提で解く
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    // 使える部品の型。DOMはブラウザの画面。GPUDevice などWebGPUの型も、この中にある
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    // `?raw` や `?inline` を付けた読み込みの型は、Viteが用意している
+    "types": ["vite/client"],
+    // null の見落としや、型の書き忘れをエラーにする
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    // 検査だけして、ファイルは書き出さない
+    "noEmit": true
+  },
+  "include": ["src"]
+}
