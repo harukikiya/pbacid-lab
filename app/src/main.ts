@@ -3,10 +3,12 @@
 //   core.ts          Rustの計算（WASM）を呼ぶ
 //   gpu.ts           WebGPUの準備
 //   volume/view.ts   見方1: 電池の中をのぞく
+//   fleet/view.ts    見方2: 始動できる境目の地図
 
 import "./style.css";
 import { startCheck } from "./check";
 import { Core } from "./core";
+import { startFleetView } from "./fleet/view";
 import { openGpu } from "./gpu";
 import { $, choice } from "./ui";
 import { startVolumeView } from "./volume/view";
@@ -50,8 +52,10 @@ function watchTheme(views: View[]) {
 
 async function start() {
   const device = await prepareGpu();
+  // 地図の計算と立体の計算が同じメモリを取り合わないよう、計算係は1人ずつ
   const views: Record<string, View> = {
     inside: await startVolumeView(await Core.create(), device),
+    map: await startFleetView(await Core.create(), device),
   };
   watchTheme(Object.values(views));
   startCheck(device);
