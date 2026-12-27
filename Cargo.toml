@@ -1,8 +1,15 @@
 [workspace]
-members = ["crates/pbacid-core"]
+members = ["crates/pbacid-core", "crates/pbacid-wasm"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
 license = "MIT"
 authors = ["harukikiya"]
+
+# ブラウザに送る量を減らす（pbacid-wasm 用）
+#   lto    クレートをまたいで最適化し、使わない関数を落とす
+#   strip  関数名などのデバッグ情報を取りのぞく
+[profile.release]
+lto = true
+strip = true
