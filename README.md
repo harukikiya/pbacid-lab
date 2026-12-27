@@ -13,17 +13,21 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
   開回路電圧（OCV）へ漸近する過程。放電後は下から、充電後は上から収束する。
 - **硫酸濃度分布**: 電極間の拡散・成層化をWebGPUコンピュートで計算し3D表示。
 - **車載シナリオ**: クランキング150A、補充電、暗電流30mA、休止後OCVによるSOC推定。
+- **6つの現象**: 寒い朝の始動、暗電流の放置、ちょい乗り、サルフェーション、成層化、
+  弱いセル。1つの現象に絞り、条件を変えると結果がその場で変わる。
 
 ## 構成
 
 ```text
 crates/pbacid-core/   Rustモデル本体（ゼロ依存）
+  src/patterns/       現象を1つに絞った計算（6つ、patterns.html の参照実装）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
   examples/           CLIデモ（クランキング→OCV収束）
 web/                  GitHub Pages用静的サイト
   index.html          入口（原理の要点）
   simulator.html      WebGPU拡散＋3D表示＋電圧カーブ（JSフォールバック付き）
+  patterns.html       6つの現象を1つずつ触る（JSのみ、計算は patterns/ と同じ式）
 docs/principles.md    原理ドキュメント
 .github/workflows/    cargo test → cargo doc → Pagesデプロイ
 ```
@@ -33,6 +37,7 @@ docs/principles.md    原理ドキュメント
 ```sh
 cargo test                       # ユニットテスト＋doctest
 cargo run --example cranking_ocv # CLIデモ
+cargo run --example patterns     # CLIデモ（6つの現象の要点）
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
 ```
@@ -45,7 +50,10 @@ python3 -m http.server -d web    # シミュレーター（http://localhost:8000
    2成分分極（速い/遅い）の緩和。テスト `terminal_voltage_converges_to_ocv_after_stop` が主題
 4. `crates/pbacid-core/src/diffusion.rs` — 陽解法FTCS、ノイマン境界、浮力移流による成層化
 5. `web/simulator.html` — 同じ式のJS版とWebGPUコンピュート版。CPU参照実装との対応を見る
-6. 発展課題（下記TODO）から1つ選んで実装する
+6. `crates/pbacid-core/src/patterns/` と `web/patterns.html` — 現象ごとに1ファイル。
+   `cold_crank` → `parked` → `short_trips` → `sulfation` → `weak_cell` → `stratification` の
+   順がやさしい。Rustを1つ写したら、JSの同じ名前の節を写して数字を見比べる
+7. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
 
@@ -70,8 +78,10 @@ python3 -m http.server -d web    # シミュレーター（http://localhost:8000
 2. 拡散グリッドの勾配指標と緩和時定数τの連動（`set_relaxation_tau_s` は用意済み）。
 3. WebGPU側で成層化もコンピュート化（現状は拡散のみGPU、成層化はJS）。
 4. 実測データとの比較（OCV-SOC曲線、クランキング電圧波形）。出典を明記すること。
-5. サルフェーション・容量劣化の簡易モデル化。
-6. セル間ばらつきとバランス崩れの表現。
+5. サルフェーションと容量劣化: `patterns/sulfation.rs` に簡易モデルを入れた。
+   残りは、硬くなる時定数を実測に合わせること、放置と走行の計算に組み込むこと。
+6. セル間ばらつき: `patterns/weak_cell.rs` に放電側を入れた。
+   残りは、充電を繰り返したときのバランス崩れ。
 
 ## ライセンス
 
