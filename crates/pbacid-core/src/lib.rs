@@ -25,6 +25,7 @@
 //!   Web側（WebGPUコンピュート）はこの参照実装と同じ式をGPUで計算する。
 //! - [`patterns`] は、見たい現象を1つに絞った6つの計算。
 //! - [`volume`]: 電解液を立体のマスに分けて解く（WebGPU版の参照実装）。
+//! - [`fleet`]: 条件を少しずつ変えた電池の大群を、1年ぶん計算する（WebGPU版の参照実装）。
 //!
 //! ## 前提と省略（重要）
 //!
@@ -54,5 +55,6 @@
 
 pub mod cell;
 pub mod diffusion;
+pub mod fleet;
 pub mod patterns;
 pub mod volume;
