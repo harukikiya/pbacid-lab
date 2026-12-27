@@ -282,7 +282,77 @@ const parked = {
     "気温は毎日同じとしています。放置中に進むサルフェーションは入れていません。"],
 };
 
-const PATTERNS=[coldCrank,parked];
+// ===== パターン3: ちょい乗り（short_trips.rs） =====
+function tripPark(s,p,hours){return drain(s,p.darkA,hours*3600);}
+function tripDrive(s,p){
+  s=drain(s,150,CRANK_S);
+  const cold=Math.exp(-0.034*(25-p.temp)); // 低温での入りにくさ（仮定）
+  return 1-(1-s)*Math.exp(-P.chargeEff*cold*p.min/60);
+}
+function tripsRun(p,soc,weeks){
+  const log=[{day:0,soc,drove:false}], h=p.min/60;
+  for(let day=0;day<weeks*7;day++){
+    const push=(hour,drove)=>log.push({day:day+hour/24,soc,drove});
+    if(day%7<p.days){
+      soc=tripPark(soc,p,8);        push(8,false);
+      soc=tripDrive(soc,p);         push(8+h,true);
+      soc=tripPark(soc,p,10-h);     push(18,false);
+      soc=tripDrive(soc,p);         push(18+h,true);
+      soc=tripPark(soc,p,6-h);
+    }else soc=tripPark(soc,p,24);
+    push(24,false);
+  }
+  return log;
+}
+// 1週間の変化は s' = a·s + b なので、2点試せば落ち着く残量が分かる
+function tripsBalance(p){
+  const week=s=>tripsRun(p,s,1).at(-1).soc, hi=week(1), a=(hi-week(0.9))/0.1;
+  return 1-a<1e-9 ? 0 : (hi-a)/(1-a);
+}
+const TRIP_WEEKS=12;
+const shortTrips = {
+  id:"short-trips", name:"ちょい乗り",
+  sliders:[
+    {key:"min",label:"片道の走行時間",min:5,max:60,step:5,value:10,show:v=>v+"分"},
+    {key:"days",label:"1週間に乗る日数",min:1,max:7,step:1,value:5,show:v=>v+"日"},
+    {key:"dark",label:"暗電流",min:10,max:200,step:10,value:30,show:v=>v+"mA"},
+    {key:"temp",label:"気温",min:-10,max:35,step:1,value:10,show:deg}],
+  presets:[["近所へ毎日5分",{min:5,days:7,dark:30,temp:10}],["通勤 片道30分",{min:30,days:5,dark:30,temp:10}],
+    ["週末だけ10分",{min:10,days:2,dark:30,temp:10}],["真冬の片道10分",{min:10,days:5,dark:30,temp:-5}]],
+  run:v=>{const p={...v,darkA:v.dark/1000}; return {log:tripsRun(p,0.9,TRIP_WEEKS),balance:tripsBalance(p)};},
+  steps:r=>r.log.length, focus:r=>r.log.length-1,
+  tile:r=>`片道10分の通勤だと、残量${pct(r.balance)}で頭打ちになる`,
+  headline:(p,r)=>r.balance<=0.02 ? "減るほうが多く、このまま続けると空になります。"
+    : `この乗り方では、残量は${pct(r.balance)}に落ち着きます。`+(r.balance<0.6?"走って入る量より、停めて減る量が勝っています。":r.balance>0.9?"走るたびに、減ったぶんをほぼ取り戻せています。":"走っても、満充電までは戻りません。"),
+  now:(p,r,i)=>{const q=r.log[i], d=Math.min(TRIP_WEEKS*7-1,Math.floor(q.day)); return `${Math.floor(d/7)+1}週目の${d%7+1}日目　残量 ${pct(q.soc)}`;},
+  cap1:"12週間の残量の動き。走ると上がり、停めると下がる",
+  fig1(p,r,i,w){
+    const h=236, F=frame(w,h,[0,TRIP_WEEKS*7],[0,1],[0,21,42,63,84],[0,0.25,0.5,0.75,1],v=>v/7+"週",pct);
+    const q=r.log[i], b=r.balance, low=q.soc<0.5;
+    return svg(w,h,"残量の時間変化",F.grid
+      +(b>0.02?line([[F.left,F.Y(b)],[F.right,F.Y(b)]],"lim")+text(F.left+6,F.Y(b)+(b>0.5?20:-10),`週末に落ち着く残量 ${pct(b)}`,"halo"):"")
+      +progress(r.log.map(q=>[F.X(q.day),F.Y(q.soc)]),i,"main")+dot(F.X(q.day),F.Y(q.soc),low?"var(--bad)":"var(--accent)"));
+  },
+  cap2:"再生位置の週に、入った量と出た量",
+  fig2(p,r,i,w){
+    const wk=Math.min(TRIP_WEEKS-1,Math.floor(r.log[i].day/7)), crank=150*CRANK_S/3600/effCap(150);
+    let dark=0,charge=0,cr=0;
+    for(let k=1;k<r.log.length;k++){const a=r.log[k-1],b=r.log[k];
+      if(b.day<=wk*7+1e-9||b.day>wk*7+7+1e-9) continue;
+      if(b.drove){charge+=b.soc-a.soc+crank;cr+=crank;}else dark+=a.soc-b.soc;}
+    const rows=[["走って入った",charge,"accent"],["暗電流で出た",dark,"bad"],["始動で出た",cr,"bad"]].map(([n,v,c])=>[n,v*P.capAh,c]);
+    const L=104, max=Math.max(8,...rows.map(q=>q[1])), W=w-L-70;
+    return svg(w,132,"1週間の収支",rows.map(([n,v,c],k)=>text(0,k*42+26,n)
+      +rect(L,k*42+8,Math.max(2,W*v/max),26,`fill:var(--${c})`,'rx="4"')+text(L+W*v/max+8,k*42+26,v.toFixed(1)+"Ah","ink")).join(""));
+  },
+  why:"鉛蓄電池は満充電に近いほど電流が入りにくくなります。短い走行では、最後の1〜2割がなかなか戻りません。残量が下がると入りやすくなるので、減る量と入る量が等しくなるところで止まります。",
+  limits:["入る電流は「満充電までに足りないAhの値まで」という、アンペアアワー則の目安で決めました。上限の目安なので、実車より入りやすい側の見積もりです。",
+    "寒いと入りにくくなる度合いは、内部抵抗の温度変化を流用した仮定です。",
+    "乗る日は朝8時と夕方18時に1回ずつ走り、毎回150Aで3秒始動します。",
+    "走行中の電装品の消費と、オルタネーターの充電制御は入れていません。"],
+};
+
+const PATTERNS=[coldCrank,parked,shortTrips];
 
 // ===== 画面 =====
 const $ = id=>document.getElementById(id);
@@ -352,6 +422,7 @@ function thumbnail(q,r){
   const body={
     "cold-crank":()=>spark(r.warm.map((p,k)=>[X(k,r.warm.length),Y(p.v,9,13)]),"ref")+spark(r.now.map((p,k)=>[X(k,r.now.length),Y(p.v,9,13)]),"main"),
     "parked":()=>range(30,k=>rect(4+(k%10)*13.4,3+Math.floor(k/10)*17.6,11,14,`fill:var(--${r.days[k].ok?"accent":"bad"})`,'rx="3"')).join(""),
+    "short-trips":()=>spark(r.log.slice(0,72).map(p=>[X(p.day,14),Y(p.soc,0.78,0.95)]),"main"),
   }[q.id];
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" style="display:block">${body()}</svg>`;
 }

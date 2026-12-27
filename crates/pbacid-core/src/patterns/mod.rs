@@ -17,6 +17,7 @@ use crate::cell::{Battery, BatteryParams};
 
 pub mod cold_crank;
 pub mod parked;
+pub mod short_trips;
 
 /// 残量が尽きる直前の落ち込みの係数 (Ω、バッテリー全体)。仮定値。
 pub const EXHAUSTION_OHM: f64 = 0.002;
