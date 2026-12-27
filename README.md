@@ -42,6 +42,7 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/acid.rs         硫酸の抵抗率と気温（寒さの式の土台になる、1934年の測定）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
+  tests/              結合テスト（勾配とτを連動させたときの収束）
   examples/           CLIデモ（クランキング→OCV収束、推定器の調整など）
 crates/pbacid-wasm/   Rustの計算をブラウザから呼ぶ窓口（計算は書かない）
 app/                  WebGPUで見る鉛蓄電池（TypeScript＋WGSL＋Vite、読む順番は app/README.md）
@@ -141,7 +142,9 @@ rustup target add wasm32-unknown-unknown
 
 1. **WASM連携**: Rustコアを `wasm32-unknown-unknown` の素のcdylib＋手書きグルーで
    Web側から呼ぶ（wasm-bindgen導入は要否を検討してから）。原型ではJSに同じ式を置いた。
-2. 拡散グリッドの勾配指標と緩和時定数τの連動（`set_relaxation_tau_s` は用意済み）。
+2. （対応済み）拡散グリッドの勾配指標と緩和時定数τの連動。
+   `DiffusionGrid::relaxation_tau_s` で求め、`Battery::set_relaxation_tau_s` に渡す。
+   画面で連動するのは `web/simulator.html` だけ。`app/` と `patterns.html` のτは固定のまま。
 3. WebGPU側で成層化もコンピュート化（現状は拡散のみGPU、成層化はJS）。
 4. 実測データとの比較: `measured.rs` に、密閉型17Ahの放電と休止、車載AGM 92Ahの抵抗の表、
    始動用15Ahの200A・3秒、36機種の公称値を入れ、寒さと分極の式を直した。残りは、−15℃より
