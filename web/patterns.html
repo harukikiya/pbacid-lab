@@ -352,7 +352,61 @@ const shortTrips = {
     "走行中の電装品の消費と、オルタネーターの充電制御は入れていません。"],
 };
 
-const PATTERNS=[coldCrank,parked,shortTrips];
+// ===== パターン4: サルフェーション（sulfation.rs） =====
+function sulfationRun(soc,weeks,T,tauDays){
+  const keep=Math.exp(-(2**((T-25)/10))/tauDays), log=[{s:soc,a:1-soc,h:0}];
+  for(let d=0;d<weeks*7;d++){const q=log[d], hard=q.a*(1-keep); log.push({s:q.s,a:q.a-hard,h:q.h+hard});}
+  const q=log[log.length-1];
+  return [...log,{s:q.s+q.a,a:0,h:q.h}]; // 最後は満充電にした状態
+}
+const sulfation = {
+  id:"sulfation", name:"サルフェーション",
+  sliders:[
+    {key:"soc",label:"放置を始める残量",min:10,max:100,step:5,value:30,show:v=>v+"%"},
+    {key:"weeks",label:"放置する期間",min:0,max:26,step:1,value:8,show:v=>v+"週間"},
+    {key:"temp",label:"気温",min:0,max:40,step:1,value:25,show:deg},
+    {key:"tau",label:"硬くなる時定数（仮定）",min:30,max:180,step:10,value:90,show:v=>v+"日"}],
+  presets:[["すぐ充電した",{soc:30,weeks:0,temp:25,tau:90}],["残量30%で8週間",{soc:30,weeks:8,temp:25,tau:90}],
+    ["残量80%で8週間",{soc:80,weeks:8,temp:25,tau:90}],["残量30%で真夏に8週間",{soc:30,weeks:8,temp:35,tau:90}]],
+  run:p=>({log:sulfationRun(p.soc/100,p.weeks,p.temp,p.tau)}),
+  steps:r=>r.log.length, focus:r=>r.log.length-1,
+  tile:r=>`残量30%のまま8週間置くと、容量が${pct(r.log.at(-1).h)}戻らない`,
+  headline:(p,r)=>{const e=r.log.at(-1); return e.h<0.005 ? "満充電にすれば、容量はすべて戻ります。"
+    : `満充電にしても、容量は${pct(e.s)}までしか戻りません。45Ahの電池が${f1(45*e.s)}Ahになります。`;},
+  now:(p,r,i)=>{const q=r.log[i], end=i===r.log.length-1;
+    return `${end?"満充電にしたあと":i===0?"放置を始めた日":"放置して"+i+"日"}　比重 ${sgOf(q.s).toFixed(3)}${end?"（新品の満充電は1.265）":""}　戻らない硫酸鉛 ${pct(q.h)}`;},
+  cap1:"極板の中身を200マスで表した図。1マスが容量の0.5%",
+  fig1(p,r,i,w){
+    const q=r.log[i], N=20, c=w/N, g=2, hard=Math.round(q.h*200), blue=Math.round(q.s*200), H=c*10;
+    const cell=k=>{const x=(k%N)*c, y=Math.floor(k/N)*c, s=c-g;
+      if(k<blue) return rect(x,y,s,s,"fill:var(--accent)",'rx="2"');
+      if(k<200-hard) return rect(x,y,s,s,"fill:var(--accent);opacity:.28",'rx="2"');
+      return `<path d="M${f1(x+s/2)} ${f1(y)}L${f1(x+s)} ${f1(y+s/2)}L${f1(x+s/2)} ${f1(y+s)}L${f1(x)} ${f1(y+s/2)}Z" style="fill:var(--bad)"/>`;};
+    const key=[["var(--accent)",1,"使える "+pct(q.s)],["var(--accent)",.28,"戻せる "+pct(q.a)],["var(--bad)",1,"戻らない "+pct(q.h)]];
+    return svg(w,H+30,"極板の状態",range(200,cell).join("")+key.map(([c0,o,s],k)=>
+      rect(k*w/3.1,H+10,12,12,`fill:${c0};opacity:${o}`,'rx="2"')+text(k*w/3.1+16,H+21,s,"ink")).join(""));
+  },
+  cap2:"放置してから満充電にするまでの内訳",
+  fig2(p,r,i,w){
+    const n=r.log.length-1, h=200, day=n-1, xe=Math.max(1,day)*1.16;
+    const F=frame(w,h,[0,xe],[0,1],p.weeks?[xe*0.42]:[],[0,0.5,1],()=>"放置 "+p.weeks+"週間",pct);
+    const area=(lo,hi,st)=>`<path d="M${r.log.slice(0,n).map((q,k)=>f1(F.X(k))+" "+f1(F.Y(hi(q)))).join("L")}L${r.log.slice(0,n).map((q,k)=>f1(F.X(k))+" "+f1(F.Y(lo(q)))).reverse().join("L")}Z" style="${st}"/>`;
+    const e=r.log[n], x0=F.X(xe*0.9), bw=F.right-x0, x=i===n?x0+bw/2:F.X(i);
+    const lab=(v0,v1,s)=>v1-v0<0.13?"":text(F.left+8,F.Y((v0+v1)/2)+5,s,"ink halo"), m=r.log[Math.floor(day/2)];
+    return svg(w,h,"極板の内訳の時間変化",F.grid
+      +(day>0?area(q=>0,q=>q.s,"fill:var(--accent)")+area(q=>q.s,q=>q.s+q.a,"fill:var(--accent);opacity:.28")+area(q=>q.s+q.a,q=>1,"fill:var(--bad)"):"")
+      +rect(x0,F.Y(e.s),bw,F.Y(0)-F.Y(e.s),"fill:var(--accent)")+rect(x0,F.Y(1),bw,F.Y(e.s)-F.Y(1)-(e.h>0.01?2:0),"fill:var(--bad)")
+      +text(F.right,h-8,"充電後","ink","end")
+      +(day>0?lab(0,m.s,"使える")+lab(m.s,m.s+m.a,"充電すれば戻せる")+(m.h>0.13?text(F.X(day)-8,F.Y(1-r.log[day].h/2)+5,"戻らない","ink halo","end"):""):"")
+      +line([[x,F.top-6],[x,F.bottom]],"ref"));
+  },
+  why:"放電すると極板に硫酸鉛の細かい粒ができます。すぐ充電すれば元に戻りますが、置いておくと粒が粗く育って溶けにくくなります。硫酸も粒に取られたままなので、充電を終えても比重が上がりきらないのが目印です。",
+  limits:["硬くなる時定数には合う出典がなく、仮定です。低い残量で数週間から数か月置くと戻らなくなる、というBattery Universityの記述に桁を合わせ、つまみで変えられるようにしました。",
+    "気温が10℃上がるごとに2倍速く進む、と仮定しています。",
+    "放置中の自己放電、弱い電流での回復充電、極板の脱落や腐食は入れていません。"],
+};
+
+const PATTERNS=[coldCrank,parked,shortTrips,sulfation];
 
 // ===== 画面 =====
 const $ = id=>document.getElementById(id);
@@ -423,6 +477,8 @@ function thumbnail(q,r){
     "cold-crank":()=>spark(r.warm.map((p,k)=>[X(k,r.warm.length),Y(p.v,9,13)]),"ref")+spark(r.now.map((p,k)=>[X(k,r.now.length),Y(p.v,9,13)]),"main"),
     "parked":()=>range(30,k=>rect(4+(k%10)*13.4,3+Math.floor(k/10)*17.6,11,14,`fill:var(--${r.days[k].ok?"accent":"bad"})`,'rx="3"')).join(""),
     "short-trips":()=>spark(r.log.slice(0,72).map(p=>[X(p.day,14),Y(p.soc,0.78,0.95)]),"main"),
+    "sulfation":()=>range(60,k=>{const x=4+(k%15)*9, y=4+Math.floor(k/15)*12.6; return k<60-Math.round(r.log.at(-1).h*60)?rect(x,y,7,10,"fill:var(--accent)",'rx="1.5"')
+      :`<path d="M${x+3.5} ${y}L${x+7} ${y+5}L${x+3.5} ${y+10}L${x} ${y+5}Z" style="fill:var(--bad)"/>`;}).join(""),
   }[q.id];
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" style="display:block">${body()}</svg>`;
 }
