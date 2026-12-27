@@ -10,7 +10,11 @@ html[data-theme=dark]{--bg:#14161a;--fg:#e8eaed;--card:#1e2126;--line:#33373d;--
 body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);line-height:1.6}
 main{max-width:980px;margin:0 auto;padding:16px 12px 48px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0}
-canvas{width:100%;height:auto;display:block;border-radius:8px;touch-action:none}
+canvas{width:100%;height:auto;display:block;border-radius:8px}
+/* 指で回す3D表示だけ、触ったときのページ送りを止める */
+#view3d{touch-action:none}
+/* 狭い画面でも縦に潰れないよう、グラフの高さは幅と別に決める */
+#chart{height:clamp(220px,35vw,320px)}
 button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
@@ -252,14 +256,26 @@ function draw3D(){
     ctx3.beginPath(); f.p.forEach((q,i)=>i?ctx3.lineTo(q[0],q[1]):ctx3.moveTo(q[0],q[1]));
     ctx3.closePath(); ctx3.fillStyle=f.color; ctx3.globalAlpha=0.92; ctx3.fill();
   }
-  ctx3.globalAlpha=1; ctx3.fillStyle=dark?"#e8eaed":"#1c1e21"; ctx3.font="16px system-ui";
-  ctx3.fillText("Pb 負極",40,H-16); ctx3.fillText("PbO2 正極",W-110,H-16);
+  // 狭い画面ではキャンバスが縮小表示されるので、画面上で13px以上になるよう文字を大きくする
+  ctx3.globalAlpha=1; ctx3.fillStyle=dark?"#e8eaed":"#1c1e21";
+  ctx3.font=Math.max(16,13*W/c3.clientWidth)+"px system-ui";
+  ctx3.textAlign="left"; ctx3.fillText("Pb 負極",40,H-16);
+  ctx3.textAlign="right"; ctx3.fillText("PbO2 正極",W-40,H-16);
 }
 
 // ===== チャート =====
 const ch=document.getElementById("chart"), ctxc=ch.getContext("2d");
+// 解像度を表示サイズに合わせ、画面上のpxで描く。920px固定で描いて縮小すると、
+// iPhoneでは13pxの文字が5px相当になって読めないため。
+function fitChart(){
+  const dpr=window.devicePixelRatio||1, w=ch.clientWidth, h=ch.clientHeight;
+  const pw=Math.round(w*dpr), ph=Math.round(h*dpr);
+  if(ch.width!==pw||ch.height!==ph){ch.width=pw;ch.height=ph;}
+  ctxc.setTransform(dpr,0,0,dpr,0,0);
+  return [w,h];
+}
 function drawChart(){
-  const W=ch.width,H=ch.height,dark=document.documentElement.dataset.theme==="dark";
+  const [W,H]=fitChart(),dark=document.documentElement.dataset.theme==="dark";
   ctxc.fillStyle=dark?"#101216":"#fff"; ctxc.fillRect(0,0,W,H);
   const hist=S.hist; if(hist.length<2)return;
   const tMax=Math.max(60,hist[hist.length-1].t);
@@ -268,7 +284,7 @@ function drawChart(){
   const pad=Math.max(0.1,(vMax-vMin)*0.15); vMin-=pad; vMax+=pad;
   const X=t=>50+(W-70)*t/tMax, Y=v=>H-30-(H-60)*(v-vMin)/(vMax-vMin);
   ctxc.strokeStyle=dark?"#33373d":"#d8dade"; ctxc.fillStyle=dark?"#9aa0a8":"#5b6068";
-  ctxc.font="13px system-ui";
+  ctxc.font="13px system-ui"; ctxc.lineWidth=1;
   for(let i=0;i<=4;i++){const v=vMin+(vMax-vMin)*i/4;
     ctxc.beginPath();ctxc.moveTo(50,Y(v));ctxc.lineTo(W-20,Y(v));ctxc.stroke();
     ctxc.fillText(v.toFixed(2)+"V",4,Y(v)+4);}
