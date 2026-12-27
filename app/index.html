@@ -26,6 +26,7 @@
     <h1>WebGPUで見る鉛蓄電池</h1>
     <nav id="tabs" class="pick" aria-label="見方を選ぶ">
       <button data-value="inside">電池の中をのぞく</button>
+      <button data-value="map">始動できる境目</button>
     </nav>
   </div>
 </header>
@@ -103,6 +104,72 @@
         <li>極板の間は実際は数mmで、広げて描いています。液の流れも、広げた形のまま解いています。</li>
         <li>電流が耳（極板の上の出っぱり。端子につながる所）のそばに偏る強さ、弱らせた所の働き、液の流れの強さは仮定の値です。</li>
         <li>幅の向きの液の流れ、充電の終わりの泡、極板の中のすき間、正極と負極の違いは省いています。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 見方2。動かすのは src/fleet/view.ts。目盛りの数字は、地図の範囲（MapRange）と合わせてある -->
+  <section id="map" hidden>
+    <div class="cols">
+      <div>
+        <div class="chart">
+          <p>最初の残量</p>
+          <div class="plot">
+            <div class="ticks-y"><span>100%</span><span>80%</span><span>60%</span><span>40%</span><span>20%</span></div>
+            <canvas id="fleet-canvas" aria-label="気温と最初の残量ごとの、始動できなくなる日の地図"></canvas>
+            <div id="fleet-labels"></div>
+            <i id="pin"></i>
+          </div>
+          <div class="ticks-x"><span>−30</span><span>−20</span><span>−10</span><span>0</span><span>10</span><span>20</span><span>30</span><span>40℃</span></div>
+        </div>
+        <ul class="key"><li class="dead">始動できない</li><li class="soon">まもなく切れる</li><li class="long">長くもつ</li></ul>
+        <div class="player">
+          <button id="play">日を進める</button>
+          <label class="ctl"><span>いつの地図か <output id="today-value"></output></span>
+            <input id="today" type="range" min="0" max="60" step="1" value="0"></label>
+        </div>
+      </div>
+      <div class="panel">
+        <div id="habit" class="pick" role="group" aria-label="車の使い方">
+          <button data-value="parked">置きっぱなし</button><button data-value="short">平日10分</button><button data-value="weekend">週末40分</button>
+        </div>
+        <label class="ctl"><span>片道の走行 <output id="drive-value"></output></span>
+          <input id="drive" type="range" min="0" max="60" step="1" value="0"></label>
+        <label class="ctl"><span>乗る日 <output id="days-value"></output></span>
+          <input id="days" type="range" min="0" max="7" step="1" value="0"></label>
+        <label class="ctl"><span>停めているあいだの暗電流 <output id="dark-value"></output></span>
+          <input id="dark" type="range" min="5" max="200" step="1" value="30"></label>
+        <label class="ctl"><span>始動の電流 <output id="crank-value"></output></span>
+          <input id="crank" type="range" min="80" max="300" step="5" value="150"></label>
+        <h3 id="one-title"></h3>
+        <p id="one-result" aria-live="polite"></p>
+        <div id="one-chart"></div>
+        <p class="hint">地図をさわると、その場所の1台に変わります。グラフは毎朝の始動でいちばん低い電圧、点線は合否の目安です。</p>
+      </div>
+    </div>
+
+    <div class="race">
+      <h2>1点が1台、1年ぶんを一度に</h2>
+      <p>つまみを動かすたびに、全部の電池を最初の朝から計算し直しています。乗る条件にしてCPUに変えると、つまみの反応の違いが分かります。置きっぱなしは早く切れて計算が少ないので、CPUでも速く終わります。GPUの時間には、終わった知らせが届くまでの待ちも入っています。</p>
+      <dl class="times"><div><dt>GPU</dt><dd id="fleet-gpu-ms">–</dd></div><div><dt>CPU</dt><dd id="fleet-cpu-ms">まだ</dd></div></dl>
+      <div class="two">
+        <div id="fleet-place" class="pick" role="group" aria-label="計算する場所">
+          <button data-value="gpu" data-needs-gpu>GPU</button><button data-value="cpu">CPU</button>
+        </div>
+        <div id="fleet-size" class="pick" role="group" aria-label="電池の数">
+          <button data-value="256">7万台</button><button data-value="512">26万台</button><button data-value="1024">105万台</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="text">
+      <h2>見えるもの</h2>
+      <p>線は「その日の朝までは始動できる」境目です。寒いほど、最初の残量が少ないほど早く切れます。乗る日を増やすと、境目より暖かい側は1年もつようになり、寒い側だけが取り残されます。</p>
+      <h2>前提と省略</h2>
+      <ul>
+        <li>気温は1年じゅう同じとしています。サルフェーションは入れていません。</li>
+        <li>合否は負荷試験の合格電圧の表（DENSOの整備資料）で、試験の条件はここでの始動と違います。</li>
+        <li>始動、放置、走行の式は「6つの現象」と同じです。</li>
       </ul>
     </div>
   </section>
