@@ -29,9 +29,9 @@ pub const NX: usize = 16;
 /// 縦の格子数。0が下。
 pub const NY: usize = 20;
 /// 横の濃度差がならされる時定数 (秒)。本体の `relaxation_tau_s` と同じ。
-const TAU_X_S: f64 = 900.0;
+pub(crate) const TAU_X_S: f64 = 900.0;
 /// 縦の濃度差がならされる時定数 (秒)。約5日。
-const TAU_Y_S: f64 = 0.114 * 0.114 / (PI2 * 3.0e-9);
+const TAU_Y_S: f64 = 0.114 * 0.114 / (PI2 * ACID_DIFFUSIVITY);
 /// かき混ぜたとき縦が均一になる時定数 (秒)。仮定値。
 pub const MIX_S: f64 = 3600.0;
 /// 濃い液が沈む強さ（格子/秒、比重差1あたり）。仮定値。
@@ -39,7 +39,9 @@ pub const SINK: f64 = 0.2;
 /// 時間刻み (秒)。
 pub const DT_S: f64 = 20.0;
 
-const PI2: f64 = std::f64::consts::PI * std::f64::consts::PI;
+/// 硫酸の拡散係数 (m²/s)。
+pub(crate) const ACID_DIFFUSIVITY: f64 = 3.0e-9;
+pub(crate) const PI2: f64 = std::f64::consts::PI * std::f64::consts::PI;
 /// 1刻みで横の隣と混ざる割合。
 const KX: f64 = (NX * NX) as f64 / (4.0 * PI2 * TAU_X_S) * DT_S;
 /// 1刻みで縦の隣と混ざる割合（静かに置いたとき）。

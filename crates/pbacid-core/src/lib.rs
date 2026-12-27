@@ -24,6 +24,7 @@
 //! - [`diffusion`]: 電極間の硫酸濃度分布の2D拡散グリッド（CPU参照実装）。
 //!   Web側（WebGPUコンピュート）はこの参照実装と同じ式をGPUで計算する。
 //! - [`patterns`] は、見たい現象を1つに絞った6つの計算。
+//! - [`volume`]: 電解液を立体のマスに分けて解く（WebGPU版の参照実装）。
 //!
 //! ## 前提と省略（重要）
 //!
@@ -54,3 +55,4 @@
 pub mod cell;
 pub mod diffusion;
 pub mod patterns;
+pub mod volume;
