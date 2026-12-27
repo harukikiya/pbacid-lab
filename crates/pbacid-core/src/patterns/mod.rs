@@ -20,6 +20,7 @@ pub mod parked;
 pub mod short_trips;
 pub mod stratification;
 pub mod sulfation;
+pub mod weak_cell;
 
 /// 残量が尽きる直前の落ち込みの係数 (Ω、バッテリー全体)。仮定値。
 pub const EXHAUSTION_OHM: f64 = 0.002;

@@ -492,7 +492,59 @@ const stratification = {
     "残量40%から満充電まで入れる設定です。充電の終わりに出るガスの自然なかき混ぜ、正極と負極の違い、上下の差で流れる電流は省いています。"],
 };
 
-const PATTERNS=[coldCrank,parked,shortTrips,sulfation,stratification];
+// ===== パターン6: 弱いセル（weak_cell.rs） =====
+const CUTOFF=10.5;
+const cellV = (s,I)=>Math.max(0,(ocvOf(s)-I*(resistance(s,25)+P.rPolFast+P.rPol)-exhaustion(I,s))/P.cells);
+function weakRun(ratio,I){
+  const per=I/60/effCap(I), log=[];
+  for(let i=0;;i++){
+    const good=Math.max(0,1-per*i), weak=Math.max(0,1-per*i/ratio), gv=cellV(good,I), wv=cellV(weak,I);
+    log.push({t:i,good,weak,gv,wv,pack:wv+gv*5,healthy:gv*6});
+    if(gv*6<=CUTOFF) return log;
+  }
+}
+const hm = m=>m===0?"0":m<60?m+"分":Math.floor(m/60)+"時間"+(m%60?m%60+"分":"");
+const WEAK_AT=3; // 左から4番目を弱いセルにする
+const weakCell = {
+  id:"weak-cell", name:"弱いセル",
+  sliders:[
+    {key:"ratio",label:"弱いセルの容量",min:40,max:100,step:5,value:60,show:v=>v+"%"},
+    {key:"amp",label:"放電の電流",min:2,max:30,step:1,value:10,show:v=>v+"A"}],
+  presets:[["全部が健康",{ratio:100,amp:10}],["1つだけ80%",{ratio:80,amp:10}],["1つだけ60%",{ratio:60,amp:10}],["60%で大きな電流",{ratio:60,amp:30}]],
+  run:p=>{const log=weakRun(p.ratio/100,p.amp); return {log,cut:log.findIndex(q=>q.pack<=CUTOFF)};},
+  steps:r=>r.log.length, focus:r=>r.cut,
+  tile:r=>`6つのうち1つが弱いだけで、使える時間が${pct(1-r.cut/(r.log.length-1))}短くなる`,
+  headline:(p,r)=>p.ratio>=100 ? `6つがそろっていれば、${hm(r.cut)}使えます。`
+    : `${hm(r.cut)}で使い終わります。全部が健康なら${hm(r.log.length-1)}です。ほかの5つには、まだ${pct(r.log[r.cut].good)}残っています。`,
+  now:(p,r,i)=>{const q=r.log[i]; return `${hm(q.t)}　端子電圧 ${q.pack.toFixed(2)}V　全部が健康なときとの差 ${Math.max(0,q.healthy-q.pack).toFixed(2)}V`;},
+  cap1:"6つのセルの残量と電圧。左から4番目が弱いセル",
+  fig1(p,r,i,w){
+    const q=r.log[i], g=8, c=(w-g*5)/6, T=30, H=150, h=T+H+30;
+    return svg(w,h,"セルごとの残量と電圧",range(6,k=>{
+      const weak=k===WEAK_AT&&p.ratio<100, s=weak?q.weak:q.good, v=weak?q.wv:q.gv, x=k*(c+g), out=v<1.75, H1=H*s;
+      return rect(x,T,c,H,"fill:var(--line);opacity:.5",'rx="6"')+rect(x,T+H-H1,c,H1,`fill:var(--${out?"bad":"accent"})`,'rx="6"')
+        +(H1<2?"":rect(x,T+H-Math.min(H1,6),c,Math.min(H1,6),`fill:var(--${out?"bad":"accent"})`))
+        +text(x+c/2,T-10,pct(s),"","middle")+text(x+c/2,h-8,v<=0?"0V":v.toFixed(2)+"V",out?"ink":"","middle")
+        +(weak?rect(x-3,T-3,c+6,H+6,"fill:none;stroke:var(--fg);stroke-width:2",'rx="8"'):"");}).join(""));
+  },
+  cap2:"端子から見える電圧。崩れる直前まで、弱いセルに気づきにくい",
+  fig2(p,r,i,w){
+    const end=r.log.length-1, h=216, step=[15,30,60,120,240,360].find(m=>end/m<3.5)||360;
+    const F=frame(w,h,[0,end],[9,13],range(Math.floor(end/step)+1,k=>k*step).filter(m=>m<end*0.93),[9,10,11,12,13],hm,v=>v+"V"), q=r.log[i];
+    const L=k=>r.log.map(q=>[F.X(q.t),F.Y(Math.max(9,q[k]))]);
+    return svg(w,h,"端子電圧の時間変化",F.grid+line([[F.left,F.Y(CUTOFF)],[F.right,F.Y(CUTOFF)]],"lim")+text(F.left+6,F.Y(CUTOFF)-7,"終わり 10.5V","halo")
+      +line(L("healthy"),"ref")+progress(L("pack"),i,"main")
+      +(p.ratio<100?text(F.X(end*0.8),F.Y(r.log[Math.round(end*0.8)].healthy)-10,"全部が健康","halo","middle"):"")
+      +dot(F.X(q.t),F.Y(Math.max(9,q.pack)),q.pack>CUTOFF?"var(--accent)":"var(--bad)"));
+  },
+  why:"6つのセルは直列なので、同じ電流が流れます。容量の小さいセルが先に空になり、その1つの電圧だけが急に落ちます。端子で見えるのは6つの合計なので、直前までは健康な電池とほとんど同じに見えます。",
+  limits:["満充電から放電し、端子電圧が10.5V（1セル1.75V）になったところを終わりとします。",
+    "空になったセルに流し続けると、実際には電圧が逆向きになります（転極）。ここでは0Vで止めています。",
+    "残量が尽きる直前の落ち込みは、係数を仮定して足しました。",
+    "弱いセルだけ内部抵抗が高いこと、セルごとの温度差は入れていません。"],
+};
+
+const PATTERNS=[coldCrank,parked,shortTrips,sulfation,stratification,weakCell];
 
 // ===== 画面 =====
 const $ = id=>document.getElementById(id);
@@ -566,6 +618,7 @@ function thumbnail(q,r){
     "sulfation":()=>range(60,k=>{const x=4+(k%15)*9, y=4+Math.floor(k/15)*12.6; return k<60-Math.round(r.log.at(-1).h*60)?rect(x,y,7,10,"fill:var(--accent)",'rx="1.5"')
       :`<path d="M${x+3.5} ${y}L${x+7} ${y+5}L${x+3.5} ${y+10}L${x} ${y+5}Z" style="fill:var(--bad)"/>`;}).join(""),
     "stratification":()=>range(NY,y=>rect(18,2+(NY-1-y)*2.6,104,3,`fill:${acidColor(acidBand(r.log[36].c,y,y+1))}`)).join("")+rect(8,2,8,52,"fill:var(--lead)")+rect(124,2,8,52,"fill:var(--oxide)"),
+    "weak-cell":()=>range(6,k=>{const s=k===WEAK_AT?0.02:r.log[r.cut].good, x=5+k*22.4; return rect(x,4,18,48,"fill:var(--line);opacity:.6",'rx="3"')+rect(x,52-48*s,18,48*s,`fill:var(--${k===WEAK_AT?"bad":"accent"})`,'rx="3"');}).join(""),
   }[q.id];
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" style="display:block">${body()}</svg>`;
 }
