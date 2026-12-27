@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebGPUで見る鉛蓄電池</title>
+<script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="bar" id="site-bar">
+      <a href="../index.html">← 入口へ</a>
+      <div id="theme" class="pick small" role="group" aria-label="表示モード">
+        <button data-value="auto">端末</button><button data-value="light">ライト</button><button data-value="dark">ダーク</button>
+      </div>
+    </div>
+    <h1>WebGPUで見る鉛蓄電池</h1>
+    <nav id="tabs" class="pick" aria-label="見方を選ぶ">
+      <button data-value="inside">電池の中をのぞく</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <p id="error" class="alert" role="alert" hidden></p>
+  <p id="no-gpu" class="alert" hidden></p>
+
+  <section id="inside">
+    <div class="cols">
+      <div class="stage">
+        <dl class="facts">
+          <div><dt>経過</dt><dd id="volume-time">–</dd></div>
+          <div><dt>残量</dt><dd id="volume-soc">–</dd></div>
+          <div><dt>比重の差（下−上）</dt><dd id="volume-gap">–</dd></div>
+        </dl>
+        <div class="canvas-box"><canvas id="volume-canvas" aria-label="極板のあいだの電解液の立体図"></canvas></div>
+        <div class="scale" aria-label="色と比重の対応">
+          <div><span>薄い <b id="volume-low">–</b></span><span>平均 <b id="volume-mean">–</b></span><span>濃い <b id="volume-high">–</b></span></div>
+          <i></i>
+        </div>
+      </div>
+      <div class="panel">
+        <p id="volume-note" class="hint" aria-live="polite"></p>
+        <div id="move" class="pick" role="group" aria-label="電流">
+          <button data-value="discharge">放電</button><button data-value="charge">充電</button><button data-value="rest">置いておく</button>
+        </div>
+        <label class="ctl"><span>早送り <output id="speed-value"></output></span>
+          <input id="speed" type="range" min="0" max="120" step="5" value="10"></label>
+        <h3>切る</h3>
+        <div id="cut-axis" class="pick" role="group" aria-label="切る向き">
+          <button data-value="2">手前から</button><button data-value="0">極板と平行に</button><button data-value="1">上から</button>
+        </div>
+        <label class="ctl"><span>切る位置 <output id="cut-at-value"></output></span>
+          <input id="cut-at" type="range" min="2" max="98" step="1" value="60"></label>
+        <label class="tick"><input id="haze" type="checkbox" data-needs-gpu> 切らずに透かして見る</label>
+        <h3>図をなぞったとき</h3>
+        <div id="finger" class="pick" role="group" aria-label="指の働き">
+          <button data-value="turn">回す</button><button data-value="paint" data-needs-gpu>極板を弱らせる</button><button data-value="heal" data-needs-gpu>元に戻す</button>
+        </div>
+        <details>
+          <summary>条件を細かく変える</summary>
+          <label class="ctl"><span>電流 <output id="current-value"></output></span>
+            <input id="current" type="range" min="-10" max="20" step="1" value="10"></label>
+          <label class="tick"><input id="mixing" type="checkbox"> 振動でかき混ぜる</label>
+          <label class="ctl"><span>耳のそばに電流が偏る強さ <output id="lug-value"></output></span>
+            <input id="lug" type="range" min="0" max="3" step="0.1" value="0.3"></label>
+          <button id="restart">はじめから</button>
+        </details>
+      </div>
+    </div>
+
+    <div class="race">
+      <h2>GPUとCPUを切りかえてみる</h2>
+      <p>同じ式を、GPUではWGSL、CPUではRustで計算しています。「77万」以上にして早送りを上げ、CPUに変えると差が分かります。</p>
+      <dl class="times"><div><dt>1秒に計算したマス</dt><dd id="volume-cells">–</dd></div><div><dt>1秒に描いたコマ</dt><dd id="volume-frames">–</dd></div></dl>
+      <div class="two">
+        <div id="volume-place" class="pick" role="group" aria-label="計算する場所">
+          <button data-value="gpu" data-needs-gpu>GPU</button><button data-value="cpu">CPU</button>
+        </div>
+        <div id="detail" class="pick" role="group" aria-label="マスの数">
+          <button data-value="coarse">3万</button><button data-value="normal">23万</button><button data-value="fine">77万</button><button data-value="finest">184万</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="text">
+      <h2>見えるもの</h2>
+      <p>放電すると、極板のそばの硫酸が減って軽くなり、上へ集まります。充電では逆に、極板で生まれた濃い硫酸が沈みます。止めても、上と下の差はなかなか消えません。</p>
+      <p>「極板を弱らせる」を選んで手前の極板をなぞると、その場所がほとんど働かなくなります。硬い硫酸鉛で覆われた所のつもりです。電流が残りの場所に集まり、そこだけ早く薄まります。</p>
+      <h2>前提と省略</h2>
+      <ul>
+        <li>極板の間は実際は数mmで、広げて描いています。液の流れも、広げた形のまま解いています。</li>
+        <li>電流が耳（極板の上の出っぱり。端子につながる所）のそばに偏る強さ、弱らせた所の働き、液の流れの強さは仮定の値です。</li>
+        <li>幅の向きの液の流れ、充電の終わりの泡、極板の中のすき間、正極と負極の違いは省いています。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="text foot">
+    <h2>この端末で確かめる</h2>
+    <p>いま使っているGPUの計算を、Rustの計算と突き合わせます。数秒かかります。</p>
+    <button id="check" data-needs-gpu>突き合わせる</button>
+    <p id="check-result" aria-live="polite"></p>
+    <p class="hint">方式: <span id="badge">確認中…</span></p>
+    <p class="hint">教育用のモデルです。係数は典型的な大きさか仮定で、特定の製品の実測値ではありません。実電池の設計、診断、安全の判断には使えません。</p>
+  </section>
+</main>
+</body>
+</html>
