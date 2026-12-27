@@ -1,6 +1,6 @@
 name: Pages
 
-# mainが更新されたら、テスト → APIドキュメント生成 → GitHub Pagesへ公開する。
+# mainが更新されたら、テスト → APIドキュメント生成 → 画面のビルド → GitHub Pagesへ公開する。
 # 事前に一度だけ、Settings → Pages → Source を「GitHub Actions」にしておくこと。
 on:
   push:
@@ -26,10 +26,21 @@ jobs:
         run: cargo test --workspace
       - name: APIドキュメント
         run: cargo doc --workspace --no-deps
+      # 3行目の build が、Rust → WASM、TypeScriptの型の検査、1つにまとめる、までをする
+      # （app/package.json の scripts）。npm ci は、package-lock.json に書かれた版を
+      # そのまま入れる命令。どれかで失敗すると公開まで進まず、前のページが残る
+      - name: WebGPUの画面（app/）をビルド
+        working-directory: app
+        run: |
+          rustup target add wasm32-unknown-unknown
+          npm ci
+          npm run build
+      # web/ は入口と今までのページ、app/ の画面は gpu/ の下、cargo doc は api/ の下に置く
       - name: 公開する中身を _site に集める
         run: |
-          mkdir -p _site/api
+          mkdir -p _site/api _site/gpu
           cp -r web/. _site/
+          cp -r app/dist/. _site/gpu/
           cp docs/principles.md _site/
           cp -r target/doc/. _site/api/
           rm -f _site/api/.lock
