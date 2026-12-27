@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6つの現象で見る鉛蓄電池</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f7f7f5,#14161a); --fg:light-dark(#1c1e21,#e8eaed); --card:light-dark(#fff,#1e2126);
+  --line:light-dark(#d8dade,#33373d); --muted:light-dark(#5b6068,#a3a9b1);
+  --accent:light-dark(#2563eb,#7aa7ff); --bad:light-dark(#c8322f,#f27b78); --ref:light-dark(#8a8f98,#8a8f98);
+  --band:light-dark(#0e3d7e,#0c2140); --lead:light-dark(#6d727b,#8a8f98); --oxide:light-dark(#7a5c40,#a07a58)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.65 system-ui,sans-serif;background:var(--bg);color:var(--fg);overflow-x:clip;-webkit-text-size-adjust:100%}
+.wrap{max-width:1080px;margin:0 auto;padding-inline:16px}
+h1{font-size:clamp(26px,6.4vw,38px);line-height:1.25;margin:14px 0 8px;text-wrap:balance}
+h2{font-size:clamp(22px,5.4vw,28px);line-height:1.3;margin:0 0 4px}
+h3{font-size:16px;margin:26px 0 6px}
+p{margin:0 0 10px}
+a{color:var(--accent)}
+button{font:inherit;min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.active{background:var(--accent);border-color:var(--accent);color:light-dark(#fff,#0c1420)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+/* 上の帯: 6つの入口 */
+header{background:var(--band);color:#fff;padding:12px 0 22px}
+header p{max-width:44em;color:#dbe7f8}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.bar a{color:#fff;padding-block:10px}
+.bar button{background:transparent;border-color:#ffffff66;color:#fff;font-size:14px;padding-inline:12px}
+.bar button.active{background:#fff;color:#0e3d7e}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.tiles a{display:block;background:var(--card);color:var(--fg);text-decoration:none;border-radius:12px;padding:10px;outline-offset:2px}
+.tiles a[aria-current=true]{box-shadow:0 0 0 3px #8fbaff}
+.tiles b{display:block;font-size:15px;line-height:1.35;margin-top:6px}
+.tiles span{display:block;font-size:13px;line-height:1.45;color:var(--muted);margin-top:2px}
+@media(min-width:640px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* 選んだ現象 */
+#panel{padding-block:22px 40px;scroll-margin-top:0}
+#headline{font-size:17px;font-weight:600;line-height:1.5;margin:0 0 12px}
+@media(max-width:639px){#headline{min-height:3em}} /* 文が短くなっても、下のつまみが動かないように */
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.cols{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){.cols{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start}
+  .side{grid-area:1/2/span 2/3;position:sticky;top:12px}}
+.fig{overflow:hidden}
+.fig svg{display:block;width:100%;pointer-events:none}
+.cap{font-size:14px;color:var(--muted);margin:0 0 6px}
+.player{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;margin-top:8px}
+.player output{grid-column:1/-1;font-size:15px;line-height:1.5;min-height:3em}
+#play{width:104px}
+.ctl{display:block;margin-bottom:6px}
+.ctl span{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.ctl b{font-variant-numeric:tabular-nums}
+input[type=checkbox]{width:28px;height:28px;margin:6px 0;accent-color:var(--accent)}
+input[type=range]{width:100%;height:36px;margin:0;accent-color:var(--accent);touch-action:pan-y}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chips button{font-size:14px;line-height:1.35;text-align:left}
+ul{margin:0;padding-left:1.2em}
+li{margin-bottom:4px}
+.notes{font-size:15px}
+.next{display:inline-block;margin-top:20px;padding:10px 0;font-weight:600}
+
+/* 図の部品 */
+svg text{font:13px system-ui,sans-serif;fill:var(--muted)}
+svg .ink{fill:var(--fg);font-weight:600}
+svg .halo{paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
+svg .grid{stroke:var(--line);stroke-width:1}
+svg .main,svg .ref,svg .bad,svg .lim{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+svg .main{stroke:var(--accent)} svg .ref{stroke:var(--ref);stroke-width:2} svg .bad{stroke:var(--bad)}
+svg .lim{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:5 4}
+svg .faint{opacity:.28}
+svg .dot{stroke:var(--card);stroke-width:2}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="bar" id="bar"><a href="index.html">← 入口へ</a><div>
+<button data-theme-btn="auto" class="active">端末</button>
+<button data-theme-btn="light">ライト</button>
+<button data-theme-btn="dark">ダーク</button></div></div>
+<h1>6つの現象で見る鉛蓄電池</h1>
+<p>同じ12V電池でも、寒さ、放置、乗り方、充電のしかたで弱り方が違います。1つ選んで、つまみを動かすと結果がその場で変わります。</p>
+<nav class="tiles" id="tiles" aria-label="現象を選ぶ"></nav>
+</div></header>
+
+<main class="wrap" id="panel">
+<h2 id="name"></h2>
+<p id="headline" aria-live="polite"></p>
+<div class="cols">
+  <div class="card">
+    <p class="cap" id="cap1"></p>
+    <div class="fig" id="fig1"></div>
+    <div class="player">
+      <button id="play">▶ 再生</button>
+      <input type="range" id="seek" min="0" step="1" aria-label="時間を動かす">
+      <output id="now" for="seek"></output>
+    </div>
+  </div>
+  <div class="card side">
+    <div id="controls"></div>
+    <div class="chips" id="presets" role="group" aria-label="よくある条件"></div>
+  </div>
+  <div class="card">
+    <p class="cap" id="cap2"></p>
+    <div class="fig" id="fig2"></div>
+  </div>
+</div>
+<div class="notes">
+  <h3>どうしてこうなるか</h3><p id="why"></p>
+  <h3>このパターンの前提と省略</h3><ul id="limits"></ul>
+  <h3>全体の前提</h3>
+  <p>教育用のモデルです。係数は典型的な大きさか仮定で、特定の製品の実測値ではありません。実電池の設計、診断、安全の判断には使えません。計算はRustの <code>pbacid_core::patterns</code> と同じ式を、すべてJavaScriptで行っています。</p>
+</div>
+<a class="next" id="next"></a>
+</main>
+
+<script>
+"use strict";
+// 前半は計算と図だけで、画面の部品には触らない。計算はRustの patterns/ と1対1で対応する。
+// パターンを足すときは、オブジェクトを1つ書いて PATTERNS に並べる。
+
+// ===== 共通の計算（cell.rs と patterns/mod.rs と同じ式） =====
+const P = {cells:6, capAh:45, peukertK:1.20, sgFull:1.265, sgEmpty:1.100,
+  rBase:0.006, rPolFast:0.002, tauFast:5, rPol:0.004, tauSlow:900, chargeEff:0.90};
+const clamp = (v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+const range = (n,f)=>Array.from({length:n},(_,i)=>f(i));
+const sgOf = s=>P.sgEmpty+(P.sgFull-P.sgEmpty)*s;
+const ocvOf = s=>(sgOf(s)+0.845)*P.cells;
+const resistance = (s,T)=>P.rBase*(1+1.5*(1-s)**2)*Math.exp(0.034*(25-T));
+const effCap = I=>I<=0 ? P.capAh : Math.min(P.capAh*(P.capAh/20/I)**(P.peukertK-1), P.capAh*1.15);
+// 放電電流Iをsec秒流したあとの残量
+const drain = (s,I,sec)=>clamp(s-I*sec/3600/effCap(I),0,1);
+const relax = (v,target,dt,tau)=>target+(v-target)*Math.exp(-dt/tau);
+// 残量が尽きる直前の落ち込み（係数は仮定）
+const exhaustion = (I,s)=>I<=0 ? 0 : 0.002*I*(1-clamp(s,1e-3,1))/clamp(s,1e-3,1);
+
+// ===== 共通の図（SVGの文字列を返す） =====
+const f1 = v=>v.toFixed(1), pct = s=>Math.round(s*100)+"%";
+const deg = t=>(t<0?"−":"")+Math.abs(t)+"℃";
+const svg = (w,h,label,body)=>`<svg viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="${label}">${body}</svg>`;
+const text = (x,y,s,cls="",anchor="start")=>`<text x="${f1(x)}" y="${f1(y)}" class="${cls}" text-anchor="${anchor}">${s}</text>`;
+const rect = (x,y,w,h,style,extra="")=>`<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0,w))}" height="${f1(Math.max(0,h))}" style="${style}" ${extra}/>`;
+const line = (pts,cls)=>pts.length<2 ? "" : `<path class="${cls}" d="M${pts.map(p=>f1(p[0])+" "+f1(p[1])).join("L")}"/>`;
+const dot = (x,y,color)=>`<circle class="dot" cx="${f1(x)}" cy="${f1(y)}" r="6" style="fill:${color}"/>`;
+const vline = (x,y0,y1)=>`<line class="grid" x1="${f1(x)}" x2="${f1(x)}" y1="${f1(y0)}" y2="${f1(y1)}"/>`;
+// 目盛りつきの枠。X と Y は値を画面のpxに直す
+function frame(w,h,xr,yr,xTicks,yTicks,xf,yf){
+  const L=48,R=14,T=16,B=28;
+  const X=v=>L+(w-L-R)*(v-xr[0])/(xr[1]-xr[0]), Y=v=>h-B-(h-T-B)*(v-yr[0])/(yr[1]-yr[0]);
+  const grid=yTicks.map(v=>`<line class="grid" x1="${L}" x2="${w-R}" y1="${f1(Y(v))}" y2="${f1(Y(v))}"/>`+text(L-6,Y(v)+4,yf(v),"","end")).join("")
+    +xTicks.map(v=>text(X(v),h-8,xf(v),"","middle")).join("");
+  return {X,Y,grid,top:T,bottom:h-B,left:L,right:w-R};
+}
+// 再生位置までを濃く、その先を薄く描く
+const progress = (pts,i,cls)=>line(pts,cls+" faint")+line(pts.slice(0,i+1),cls);
+
+// ===== パターン1: 寒い朝の始動（cold_crank.rs） =====
+const CRANK_S=3, CRANK_DT=0.05;
+// 始動の合否の目安（温度, 電圧）。DENSOの整備資料にある負荷試験の表
+const PASS=[[-17.8,8.5],[-12,8.7],[-7,8.9],[-1,9.1],[4,9.3],[10,9.4],[16,9.5],[21,9.6]];
+function crankPass(T){
+  if(T<=PASS[0][0]) return PASS[0][1];
+  for(let i=1;i<PASS.length;i++){const [t0,v0]=PASS[i-1],[t1,v1]=PASS[i];
+    if(T<=t1) return v0+(v1-v0)*(T-t0)/(t1-t0);}
+  return PASS[PASS.length-1][1];
+}
+function crankMin(soc,T,I){
+  const s=drain(soc,I,CRANK_S);
+  return ocvOf(s)-I*resistance(s,T)-relax(0,I*P.rPolFast,CRANK_S,P.tauFast)
+    -relax(0,I*P.rPol,CRANK_S,P.tauSlow)-exhaustion(I,s);
+}
+const crankPasses = (soc,T,I)=>crankMin(soc,T,I)>=crankPass(T);
+function crankRun(soc,T,I){
+  let s=soc, fast=0, slow=0;
+  const on=Math.round(CRANK_S/CRANK_DT), last=Math.round((CRANK_S+8)/CRANK_DT);
+  return range(last+21,k=>{const i=k-20, cur=i>0&&i<=on?I:0;
+    if(i>0){s=drain(s,cur,CRANK_DT); fast=relax(fast,cur*P.rPolFast,CRANK_DT,P.tauFast); slow=relax(slow,cur*P.rPol,CRANK_DT,P.tauSlow);}
+    return {t:i*CRANK_DT, v:ocvOf(s)-cur*resistance(s,T)-fast-slow-exhaustion(cur,s)};});
+}
+const coldCrank = {
+  id:"cold-crank", name:"寒い朝の始動",
+  sliders:[
+    {key:"temp",label:"温度",min:-20,max:40,step:1,value:-10,show:deg},
+    {key:"soc",label:"始動する前の残量",min:20,max:100,step:5,value:90,show:v=>v+"%"},
+    {key:"amp",label:"始動の電流",min:100,max:300,step:10,value:150,show:v=>v+"A"}],
+  presets:[["暖かい日",{temp:25,soc:90,amp:150}],["冷えた朝",{temp:-10,soc:90,amp:150}],
+    ["冷えた朝に残量50%",{temp:-10,soc:50,amp:150}],["厳寒でエンジンも重い",{temp:-20,soc:80,amp:220}]],
+  run:p=>({now:crankRun(p.soc/100,p.temp,p.amp), warm:crankRun(p.soc/100,25,p.amp),
+    min:crankMin(p.soc/100,p.temp,p.amp), warmMin:crankMin(p.soc/100,25,p.amp), pass:crankPass(p.temp)}),
+  steps:r=>r.now.length, focus:r=>r.now.length-1,
+  tile:r=>`−10℃では、電圧の落ち込みが25℃の${f1((12.561-r.min)/(12.561-r.warmMin))}倍`,
+  headline:(p,r)=>r.min<=0 ? `${deg(p.temp)}、残量${p.soc}%では、${p.amp}Aを流しきれません。`
+    : `${deg(p.temp)}では${f1(r.min)}Vまで落ちます。`+(p.temp===25?"":`25℃なら${f1(Math.max(0,r.warmMin))}Vです。`)
+      +(r.min>=r.pass ? `目安の${f1(r.pass)}Vは保てています。` : `目安の${f1(r.pass)}Vを割るので、始動は苦しくなります。`),
+  now:(p,r,i)=>{const q=r.now[i]; return `${q.t<=0?"始動の前":q.t<=CRANK_S?"始動中 "+f1(q.t)+"秒":"止めてから"+f1(q.t-CRANK_S)+"秒"}　端子電圧 ${Math.max(0,q.v).toFixed(2)}V`;},
+  cap1:"始動の3秒間に、端子電圧がどこまで落ちるか",
+  fig1(p,r,i,w){
+    const low=clamp(Math.floor(Math.min(r.min,r.pass)-0.6),0,8), h=236;
+    const gap=low>7?1:low>3?2:3; // 目盛りは切りのよい電圧に置く
+    const F=frame(w,h,[-1,11],[low,13],[0,3,6,9],range(Math.floor((13-low)/gap)+1,k=>13-gap*k),v=>v+"秒",v=>v+"V");
+    const pts=a=>a.map(q=>[F.X(q.t),F.Y(Math.max(low,q.v))]), q=r.now[i], cls=r.min>=r.pass?"main":"bad";
+    const far=Math.abs(r.min-r.warmMin)>(13-low)*0.12, up=r.min>r.warmMin; // 線が離れているときだけ25℃の名前を出す
+    return svg(w,h,"端子電圧の時間変化",
+      rect(F.X(0),F.top,F.X(3)-F.X(0),F.bottom-F.top,"fill:var(--line);opacity:.35")+F.grid
+      +line([[F.left,F.Y(r.pass)],[F.right,F.Y(r.pass)]],"lim")+text(F.right,F.Y(r.pass)-6,`目安 ${f1(r.pass)}V`,"halo","end")
+      +line(pts(r.warm),"ref")+progress(pts(r.now),i,cls)
+      +(far?text(F.X(1.5),F.Y(r.warmMin)+(up?20:-8),"25℃","halo","middle"):"")
+      +text(F.X(1.5),up?F.Y(r.min)-10:Math.min(F.bottom-6,F.Y(Math.max(low,r.min))+18),deg(p.temp),"ink halo","middle")
+      +dot(F.X(q.t),F.Y(Math.max(low,q.v)),r.min>=r.pass?"var(--accent)":"var(--bad)"));
+  },
+  cap2:"温度と残量の地図。青は目安を保てる、赤は割る。丸がいまの条件",
+  fig2(p,r,i,w){
+    const h=230, F=frame(w,h,[-22,42],[15,105],[-20,0,20,40],[20,40,60,80,100],deg,v=>v+"%");
+    const cw=F.X(4)-F.X(0), chh=F.Y(0)-F.Y(10), sum={ok:[0,0,0],ng:[0,0,0]};
+    let cells="";
+    for(let T=-20;T<=40;T+=4) for(let s=20;s<=100;s+=10){
+      const m=crankMin(s/100,T,p.amp)-crankPass(T), k=sum[m>=0?"ok":"ng"]; k[0]++;k[1]+=T;k[2]+=s;
+      cells+=rect(F.X(T)-cw/2,F.Y(s)-chh/2,cw-1,chh-1,`fill:var(--${m>=0?"accent":"bad"});opacity:${(0.18+0.62*clamp(Math.abs(m)/3,0,1)).toFixed(2)}`);
+    }
+    const label=(k,s)=>k[0]<16?"":text(F.X(k[1]/k[0]),F.Y(k[2]/k[0])+5,s,"ink halo","middle");
+    return svg(w,h,"温度と残量ごとの始動の合否",cells+F.grid.replace(/<line[^>]*>/g,"")
+      +label(sum.ok,"目安を保てる")+label(sum.ng,"目安を割る")
+      +dot(F.X(p.temp),F.Y(p.soc),"var(--fg)"));
+  },
+  why:"端子電圧は <code>OCV − I·R − 分極</code> です。冷えると内部抵抗Rが増えるので、同じ電流でも I·R が大きくなります。残量が減ってもRは増えるため、寒さと残量不足が重なると急に苦しくなります。",
+  limits:["抵抗の温度変化は、10℃下がるごとに約1.4倍という、いまのシミュレーターと同じ式です。",
+    "赤い点線はDENSOの整備資料にある負荷試験の合格電圧です。試験はCCAの半分の電流を15秒流すので、ここでの3秒とは条件が違います。",
+    "残量が尽きる直前の落ち込みは、係数を仮定して足しました。",
+    "始動の瞬間の突入電流、回転にともなう脈動、放電による発熱は省いています。"],
+};
+
+const PATTERNS=[coldCrank];
+
+// ===== 画面 =====
+const $ = id=>document.getElementById(id);
+const defaults = q=>Object.fromEntries(q.sliders.map(s=>[s.key,s.value]));
+const state={id:PATTERNS[0].id, values:Object.fromEntries(PATTERNS.map(q=>[q.id,defaults(q)]))};
+let pat, result, pos=0, playing=0;
+
+// 図は表示幅に合わせて描き直す（縮小しないので、文字は狭い画面でも13pxのまま）
+function draw(){
+  const v=state.values[pat.id], w=$("fig1").clientWidth;
+  if(!w) return;
+  $("fig1").innerHTML=pat.fig1(v,result,pos,w);
+  $("fig2").innerHTML=pat.fig2(v,result,pos,w);
+  $("now").textContent=pat.now(v,result,pos);
+  $("seek").value=pos;
+}
+function compute(){
+  const v=state.values[pat.id];
+  result=pat.run(v); stop();
+  pos=clamp(pat.focus(result),0,pat.steps(result)-1);
+  $("seek").max=pat.steps(result)-1;
+  $("headline").textContent=pat.headline(v,result);
+  for(const s of pat.sliders){const c=$("c-"+s.key); if(s.toggle) c.checked=!!v[s.key]; else c.value=v[s.key]; $("v-"+s.key).textContent=s.show(v[s.key]);}
+  [...$("presets").children].forEach((b,k)=>b.classList.toggle("active",Object.entries(pat.presets[k][1]).every(([key,x])=>v[key]===x)));
+  draw();
+}
+let queued=false;
+function computeSoon(){ if(queued) return; queued=true; requestAnimationFrame(()=>{queued=false;compute();}); }
+
+function stop(){ cancelAnimationFrame(playing); playing=0; $("play").textContent="▶ 再生"; }
+function play(){
+  const n=pat.steps(result)-1, start=performance.now(); // どのパターンも6秒で最初から最後まで
+  $("play").textContent="■ 止める";
+  const tick=t=>{const k=clamp((t-start)/6000,0,1); pos=Math.round(n*k); draw();
+    if(k<1) playing=requestAnimationFrame(tick); else stop();};
+  playing=requestAnimationFrame(tick);
+}
+$("play").onclick=()=>playing?stop():play();
+$("seek").oninput=e=>{stop(); pos=+e.target.value; draw();};
+
+function select(id,scroll){
+  pat=PATTERNS.find(q=>q.id===id)||PATTERNS[0]; state.id=pat.id;
+  for(const a of $("tiles").children) a.setAttribute("aria-current",a.hash==="#"+pat.id);
+  $("name").textContent=pat.name; $("cap1").textContent=pat.cap1; $("cap2").textContent=pat.cap2;
+  $("why").innerHTML=pat.why; $("limits").innerHTML=pat.limits.map(s=>`<li>${s}</li>`).join("");
+  $("presets").innerHTML=pat.presets.map(q=>`<button>${q[0]}</button>`).join("");
+  [...$("presets").children].forEach((b,k)=>b.onclick=()=>{Object.assign(state.values[pat.id],pat.presets[k][1]); compute(); play();});
+  $("controls").innerHTML=pat.sliders.map(s=>`<label class="ctl"><span>${s.label}<b id="v-${s.key}"></b></span>`
+    +(s.toggle?`<input type="checkbox" id="c-${s.key}">`:`<input type="range" id="c-${s.key}" min="${s.min}" max="${s.max}" step="${s.step}">`)+`</label>`).join("");
+  for(const s of pat.sliders) $("c-"+s.key).oninput=e=>{state.values[pat.id][s.key]=s.toggle?+e.target.checked:+e.target.value; computeSoon();};
+  const nx=PATTERNS[(PATTERNS.indexOf(pat)+1)%PATTERNS.length];
+  $("next").textContent=`次は「${nx.name}」→`; $("next").href="#"+nx.id;
+  compute();
+  if(scroll) $("panel").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+}
+
+// 入口のタイル。小さな図は、既定の条件で計算した結果をそのまま描く
+function buildTiles(){
+  $("tiles").innerHTML=PATTERNS.map(q=>{const r=q.run(defaults(q));
+    return `<a href="#${q.id}">${thumbnail(q,r)}<b>${q.name}</b><span>${q.tile(r)}</span></a>`;}).join("");
+  // 選んでいる現象をもう一度押したときは、アドレスが変わらないので自分で送る
+  for(const a of $("tiles").children) a.onclick=()=>{ if(location.hash===a.hash) select(pat.id,true); };
+}
+function thumbnail(q,r){
+  const W=140,H=56, spark=(pts,cls)=>line(pts,cls);
+  const X=(k,n)=>4+(W-8)*k/n, Y=(v,lo,hi)=>H-4-(H-8)*(v-lo)/(hi-lo);
+  const body={
+    "cold-crank":()=>spark(r.warm.map((p,k)=>[X(k,r.warm.length),Y(p.v,9,13)]),"ref")+spark(r.now.map((p,k)=>[X(k,r.now.length),Y(p.v,9,13)]),"main"),
+  }[q.id];
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true" style="display:block">${body()}</svg>`;
+}
+
+function start(saved){
+  if(saved?.values) for(const q of PATTERNS) Object.assign(state.values[q.id],saved.values[q.id]);
+  buildTiles();
+  const pick=()=>location.hash.slice(1);
+  select(pick()||saved?.id,false);
+  addEventListener("hashchange",()=>select(pick(),true));
+  new ResizeObserver(draw).observe($("fig1"));
+}
+
+// ===== 表示の切替（端末／ライト／ダーク） =====
+document.querySelectorAll("[data-theme-btn]").forEach(b=>b.onclick=()=>{
+  const m=b.dataset.themeBtn, root=document.documentElement;
+  if(m==="auto") delete root.dataset.theme; else root.dataset.theme=m;
+  document.querySelectorAll("[data-theme-btn]").forEach(x=>x.classList.toggle("active",x===b));
+});
+
+start();
+</script>
+</body>
+</html>

@@ -13,6 +13,10 @@
 //! - [`crank_pass_v`] は、始動の合否の目安。DENSOの整備資料にある負荷試験の表。
 //!   試験は「CCAの半分の電流を15秒」なので、ここでの150A×3秒とは条件が違う。
 
+use crate::cell::{Battery, BatteryParams};
+
+pub mod cold_crank;
+
 /// 残量が尽きる直前の落ち込みの係数 (Ω、バッテリー全体)。仮定値。
 pub const EXHAUSTION_OHM: f64 = 0.002;
 
@@ -44,6 +48,11 @@ pub fn crank_pass_v(temperature_c: f64) -> f64 {
         }
     }
     PASS_TABLE[PASS_TABLE.len() - 1].1
+}
+
+/// 指定した残量と温度から始める車載バッテリー。
+pub(crate) fn battery_at(soc: f64, temperature_c: f64) -> Battery {
+    Battery::new(BatteryParams { initial_soc: soc, temperature_c, ..BatteryParams::automotive_12v() })
 }
 
 #[cfg(test)]
