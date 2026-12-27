@@ -19,7 +19,8 @@
 //! - 電流を止めると拡散が勾配を均し、濃度が均一化していく。
 //!   この均一化が、端子電圧がOCVへ収束する過程の物理的裏側である。
 //!   [`DiffusionGrid::gradient_metric`] で勾配の大きさを測り、
-//!   [`crate::cell::Battery::set_relaxation_tau_s`] と連動させられる。
+//!   [`crate::cell::Battery::set_relaxation_tau_s`] と連動させられる
+//!   （変換は [`DiffusionGrid::relaxation_tau_s`]）。
 //!
 //! ## 数値解法
 //!
@@ -28,6 +29,18 @@
 //! Web側のWebGPUコンピュートシェーダーは同じ式をGPUで計算する。
 //! まずこのCPU参照実装で正しさを押さえ、GPU版はこれと突き合わせて検証する、
 //! という順序を推奨する（引き継ぎメモ参照）。
+
+/// 勾配→τ連動の強さ（無次元）。勾配が十分大きいとき、τは基準の
+/// `1 + TAU_GRADIENT_GAIN` 倍に近づく。
+///
+/// 教育用に置いた典型オーダーの値で、実測値ではない。
+pub const TAU_GRADIENT_GAIN: f64 = 1.0;
+
+/// τの伸びが上限の半分になる勾配指標の値（比重の無次元量、隣接差のRMS）。
+///
+/// 教育用に置いた値で、実測値ではない。このグリッドで10A放電を数分〜数十分
+/// 続けたときの勾配指標（0.01〜0.02程度）に合わせて選んだ。
+pub const TAU_GRADIENT_HALF: f64 = 0.01;
 
 /// 硫酸濃度の2Dグリッド。`x` は電極間方向（0=負極側、nx-1=正極側）、
 /// `y` は鉛直方向（0=下、ny-1=上）。
@@ -106,6 +119,44 @@ impl DiffusionGrid {
             }
         }
         (sum / n as f64).sqrt()
+    }
+
+    /// 勾配指標 `g` から、遅い分極の実効時定数 τ (秒) を求める。
+    ///
+    /// ```text
+    /// τ = τ_base · (1 + GAIN · g / (g + HALF))
+    /// ```
+    ///
+    /// - `g = 0`（濃度が均一）なら `τ = τ_base`。
+    /// - `g` が大きいほど τ は長くなる。均す濃度差が大きいほど、
+    ///   濃度分極が消えるまで時間がかかる、という向きだけを表す。
+    /// - どれだけ `g` が大きくても `τ_base · (1 + GAIN)` は超えない。
+    /// - τは分極が消えるときだけでなく、通電中に溜まるときにも効く。
+    ///   そのため通電中の分極の立ち上がりも、固定τより少し遅くなる。
+    ///
+    /// 式の形も係数も教育用の仮定で、実測から求めたものではない。
+    ///
+    /// `tau_base_s` には毎回同じ基準値を渡す。前回の結果を渡すと、
+    /// 呼ぶたびに τ が伸びてしまう。
+    ///
+    /// ```
+    /// use pbacid_core::cell::{Battery, BatteryParams};
+    /// use pbacid_core::diffusion::DiffusionGrid;
+    ///
+    /// let params = BatteryParams::automotive_12v();
+    /// let tau_base_s = params.relaxation_tau_s;
+    /// let mut bat = Battery::new(params);
+    /// let mut grid = DiffusionGrid::new(60, 36, bat.specific_gravity());
+    /// for _ in 0..300 { // 10A放電を5分
+    ///     bat.set_relaxation_tau_s(grid.relaxation_tau_s(tau_base_s));
+    ///     bat.step(10.0, 1.0);
+    ///     grid.step(10.0, 0.05); // グリッドの時間は無次元（実時間とは対応しない）
+    /// }
+    /// assert!(grid.relaxation_tau_s(tau_base_s) > tau_base_s);
+    /// ```
+    pub fn relaxation_tau_s(&self, tau_base_s: f64) -> f64 {
+        let g = self.gradient_metric();
+        tau_base_s * (1.0 + TAU_GRADIENT_GAIN * g / (g + TAU_GRADIENT_HALF))
     }
 
     /// 1ステップ進める。
@@ -200,5 +251,46 @@ mod tests {
         let mut g = DiffusionGrid::new(30, 20, 1.15);
         for _ in 0..300 { g.step(-10.0, 1.0); }
         assert!(g.stratification_metric() > 0.0, "下部が濃くなるはず");
+    }
+
+    #[test]
+    fn uniform_grid_keeps_base_tau() {
+        let g = DiffusionGrid::new(20, 12, 1.20);
+        assert!((g.relaxation_tau_s(900.0) - 900.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn steeper_gradient_gives_longer_but_bounded_tau() {
+        // 左半分だけ濃くし、差を広げていく → τは単調に伸び、上限は超えない
+        let mut prev = 900.0;
+        for step in 1..=20 {
+            let mut g = DiffusionGrid::new(20, 12, 1.10);
+            for y in 0..g.ny {
+                for x in 0..g.nx / 2 {
+                    let i = y * g.nx + x;
+                    g.c[i] += 0.02 * step as f64;
+                }
+            }
+            let tau = g.relaxation_tau_s(900.0);
+            assert!(tau > prev, "勾配が増えたらτも伸びるはず: {tau} <= {prev}");
+            assert!(tau < 900.0 * (1.0 + TAU_GRADIENT_GAIN));
+            prev = tau;
+        }
+    }
+
+    #[test]
+    fn tau_returns_to_base_as_grid_relaxes() {
+        // 放電で勾配を作って止める → 濃度が均一化し、τは基準値へ戻っていく
+        let mut g = DiffusionGrid::new(20, 12, 1.24);
+        for _ in 0..50 { g.step(10.0, 1.0); }
+        let mut prev = g.relaxation_tau_s(900.0);
+        assert!(prev > 900.0 * 1.1, "放電直後はτが伸びているはず: {prev}");
+        for _ in 0..40 {
+            for _ in 0..100 { g.step(0.0, 1.0); }
+            let tau = g.relaxation_tau_s(900.0);
+            assert!(tau <= prev + 1e-9, "停止中にτは伸びないはず: {tau} > {prev}");
+            prev = tau;
+        }
+        assert!((prev - 900.0).abs() < 9.0, "基準値へ戻るはず: {prev}");
     }
 }

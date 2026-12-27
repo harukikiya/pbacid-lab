@@ -244,6 +244,9 @@ impl Battery {
     }
 
     /// 緩和時定数を外部から差し替える（拡散グリッドの濃度勾配との連動用）。
+    ///
+    /// 濃度勾配から τ を求めるには
+    /// [`crate::diffusion::DiffusionGrid::relaxation_tau_s`] を使う。
     pub fn set_relaxation_tau_s(&mut self, tau_s: f64) {
         self.params.relaxation_tau_s = tau_s.max(1.0);
     }
