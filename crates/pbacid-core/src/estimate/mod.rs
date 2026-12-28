@@ -5,6 +5,7 @@
 
 pub mod belief;
 pub mod coulomb;
+pub mod rest_ocv;
 pub mod truth;
 pub mod usage;
 
@@ -95,5 +96,38 @@ impl Case {
     pub fn from_array(a: [f32; 7]) -> Self {
         let [current_offset_a, voltage_offset_v, start_error, health, resistance, surface_v, charge_in] = a;
         Self { current_offset_a, voltage_offset_v, start_error, health, resistance, surface_v, charge_in }
+    }
+}
+
+// ===== 調整の値 =====
+
+/// 推定器の調整。直す強さと、電圧を使ってよいかの線引き。
+///
+/// `race.wgsl` の `Tuning` と同じ順番。
+#[derive(Debug, Clone, Copy)]
+#[repr(C)]
+pub struct Tuning {
+    /// 休んだ電圧で直す: 電圧を平均する1区間の長さ (秒)。3区間そろうと直せる。
+    pub rest_span_s: f32,
+    /// 休んだ電圧で直す: これより電流が小さければ休みとみなす (A)。
+    pub rest_a: f32,
+    /// 休んだ電圧で直す: 3点の差がこれより小さければ、落ち着いたとみなす (V)。
+    pub settled_v: f32,
+    /// 休んだ電圧で直す: 差が縮む割合の上限。1に近いほど、ノイズに弱い先読みも許す。
+    pub shrink_max: f32,
+    /// 休んだ電圧で直す: 先読みしてよい電圧の幅 (V)。
+    pub ahead_max_v: f32,
+}
+
+impl Tuning {
+    /// 選んだ値。
+    pub fn chosen() -> Self {
+        Self {
+            rest_span_s: 3600.0,
+            rest_a: 0.5,
+            settled_v: 0.008,
+            shrink_max: 0.8,
+            ahead_max_v: 0.04,
+        }
     }
 }
