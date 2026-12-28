@@ -1,4 +1,7 @@
-//! 公開された実測データと、計算との突き合わせ。
+//! 公開された実測データに合わせた係数の組と、実測との突き合わせ。
+//!
+//! 本体の既定値 [`BatteryParams::automotive_12v`] は、典型的な値を置いたもの。ここには、
+//! 出典のある測定から求めた係数 [`vrla_17ah`] を**別の組として**置く。既定値は変えていない。
 //!
 //! 実測と同じ電流を [`Battery`] に流し、端子電圧のずれを測る。データの出典は `data/README.md`。
 
@@ -148,9 +151,232 @@ pub fn automotive_scaled_to(capacity_ah: f64) -> BatteryParams {
     }
 }
 
+// ---------------------------------------------------------------- 係数の求め方
+
+/// 電池2が空になるまでに出した電気の量 (Ah)。0.85Aで、途中に休止をはさんだ値。
+///
+/// 定格の17Ahより多い。電流が小さく、休みもはさんだためと思われる。
+pub const VRLA_CAPACITY_AH: f64 = 22.05;
+
+/// オーム抵抗の土台 (Ω) を、残量ごとの測定から求める。
+///
+/// 本体の式は `R = 土台 × (1 + 1.5(1−残量)²)`。右の括弧を `f` とすると、測った `R` との
+/// ずれの二乗を最小にする土台は `Σ f·R / Σ f²`。
+pub fn fit_ohmic(rows: impl Iterator<Item = (f64, f64)>) -> f64 {
+    let (mut fr, mut ff) = (0.0, 0.0);
+    for (soc, ohm) in rows {
+        let f = 1.0 + 1.5 * (1.0 - soc).powi(2);
+        fr += f * ohm;
+        ff += f * f;
+    }
+    fr / ff
+}
+
+/// OCVの両端の比重 `(満充電, 空)` を、休止後の電圧から求める。
+///
+/// 2時間休んだあとの電圧をOCVとみなす。本体の式は残量 `s` の直線なので、横に残量、縦に
+/// セルあたりの電圧（から0.845を引いたもの）をとり、直線を1本引けば両端が決まる。
+///
+/// 出てくる「比重」は、電圧から逆算した**見かけの値**。液を測ったものではない。
+pub fn fit_ocv(rows: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
+    let points: Vec<(f64, f64)> = rows.map(|(soc, volt)| (soc, volt / 6.0 - 0.845)).collect();
+    let (slope, at_zero) = line(&points);
+    (at_zero + slope, at_zero)
+}
+
+/// 点の並びに、ずれの二乗が最小になる直線を引く。返すのは傾きと、横が0のときの高さ。
+fn line(points: &[(f64, f64)]) -> (f64, f64) {
+    let n = points.len() as f64;
+    let mx = points.iter().map(|p| p.0).sum::<f64>() / n;
+    let my = points.iter().map(|p| p.1).sum::<f64>() / n;
+    let sxy: f64 = points.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+    let sxx: f64 = points.iter().map(|p| (p.0 - mx).powi(2)).sum();
+    (sxy / sxx, my - sxy / sxx * mx)
+}
+
+/// 分極の抵抗と、遅い成分の時定数を、放電を止めたあとの電圧の戻りから求める。
+///
+/// `known` には、先に求めたOCV・オーム抵抗・容量を入れておく。満充電から始まるデータを渡す。
+///
+/// ## 考え方
+///
+/// 休んでいる間は残量が変わらないので、OCVも変わらない。だから、止めたあとに戻る電圧は
+/// 分極が消えていくぶんだけになる。戻り方は二段に分かれていて、記録は10秒ごと。
+///
+/// ```text
+/// 止める直前 ──(オーム損)── 10秒後 ─────────────── 2時間後
+///            └ 速い分極 ┘         └ 遅い分極（指数で消える）┘
+/// ```
+///
+/// - 速い成分: 最初の10秒で戻るぶんから、オーム損を引く。時定数は10秒より短いとしか
+///   分からないので、既定値（5秒）のまま。
+/// - 遅い成分: 10秒後から2時間後まで。時定数を仮に決めれば、抵抗は「実測に何倍すれば
+///   いちばん合うか」の計算1回で出る。だから、探すのは時定数1つでよい。
+pub fn fit_polarization(known: &BatteryParams, samples: &[Sample]) -> BatteryParams {
+    // 速い成分: 止める直前と10秒後の電圧の差の平均
+    let still = BatteryParams {
+        polarization_fast_resistance_ohm: 0.0, polarization_resistance_ohm: 0.0, ..known.clone()
+    };
+    // 分極のない電池に同じ電流を流すと「OCV − I·R」。行が替わるときの差は、ほぼオーム損
+    let without = replay(&still, 1.0, samples);
+    let jumps: Vec<f64> = (1..samples.len())
+        .filter(|&i| samples[i].current_a == 0.0 && samples[i - 1].current_a > 0.0)
+        .map(|i| {
+            let measured = samples[i].voltage_v - samples[i - 1].voltage_v;
+            (measured - (without[i] - without[i - 1])) / samples[i - 1].current_a
+        })
+        .collect();
+    let fast = jumps.iter().sum::<f64>() / jumps.len() as f64;
+
+    // 遅い成分: 100秒から1時間強まで、3%刻みの倍率で時定数を試す
+    let (slow, tau) = (0..=120)
+        .map(|i| 100.0 * 1.03_f64.powi(i))
+        .map(|tau| (slow_resistance(samples, tau), tau))
+        .min_by(|a, b| a.0.1.total_cmp(&b.0.1))
+        .map(|((ohm, _), tau)| (ohm, tau))
+        .unwrap();
+    BatteryParams {
+        polarization_fast_resistance_ohm: fast,
+        polarization_resistance_ohm: slow,
+        relaxation_tau_s: tau,
+        ..known.clone()
+    }
+}
+
+/// 遅い成分の時定数を決めたときの、いちばん合う抵抗 (Ω) と、残ったずれの二乗の合計。
+fn slow_resistance(samples: &[Sample], tau: f64) -> (f64, f64) {
+    // u は「抵抗が1Ωだったら」の分極電圧。放電中は電流へ近づき、休止中は0へ近づく
+    let (mut u, mut t) = (0.0_f64, samples[0].t_s);
+    let all: Vec<f64> = samples
+        .iter()
+        .map(|s| {
+            u = s.current_a + (u - s.current_a) * (-(s.t_s - t) / tau).exp();
+            t = s.t_s;
+            u
+        })
+        .collect();
+    // 休止ごとに、終わり（2時間後）を基準にした差をとる。OCVはここで引き算されて消える
+    let mut rows: Vec<(f64, f64)> = Vec::new();
+    for (i, s) in samples.iter().enumerate() {
+        if s.current_a > 0.0 { continue; }
+        let end = (i..samples.len()).take_while(|&k| samples[k].current_a == 0.0).last().unwrap();
+        rows.push((all[i] - all[end], samples[end].voltage_v - s.voltage_v));
+    }
+    let xy: f64 = rows.iter().map(|(x, y)| x * y).sum();
+    let xx: f64 = rows.iter().map(|(x, _)| x * x).sum();
+    let ohm = xy / xx;
+    (ohm, rows.iter().map(|(x, y)| (ohm * x - y).powi(2)).sum())
+}
+
+/// Peukert指数を、電流の違う放電の「電圧の下がる速さ」から求める。
+///
+/// 本体の式では、電流 `I` で放電すると残量が `I^(k−1)` 倍の速さで減る。だから、電圧が
+/// 12.3Vから11.6Vへ下がるまでに出た電気の量は `I^−(k−1)` に比例する。両方の対数をとると
+/// 直線になり、その傾きが `−(k−1)`。始めの残量が違っていても影響を受けない。
+pub fn peukert_from_runs(runs: &[Vec<Sample>]) -> f64 {
+    let points: Vec<(f64, f64)> = runs
+        .iter()
+        .map(|run| {
+            let ah = ah_until(run, 11.6) - ah_until(run, 12.3);
+            (mean_current_a(run).ln(), ah.ln())
+        })
+        .collect();
+    1.0 - line(&points).0
+}
+
+/// 放電の平均の電流 (A)。
+pub fn mean_current_a(run: &[Sample]) -> f64 {
+    let (first, last) = (run[0], run[run.len() - 1]);
+    discharged_ah(run)[run.len() - 1] * 3600.0 / (last.t_s - first.t_s)
+}
+
+/// 電圧が `volt` を下回るまでに出た電気の量 (Ah)。行の間は直線でつなぐ。
+fn ah_until(run: &[Sample], volt: f64) -> f64 {
+    let ah = discharged_ah(run);
+    // 放電の始めは電圧が一度へこんで戻るので、最初の30分は見ない
+    let i = (1..run.len())
+        .find(|&i| run[i].voltage_v < volt && run[i - 1].t_s >= 1800.0)
+        .expect("放電の終わりまでに下回るはず");
+    let part = (run[i - 1].voltage_v - volt) / (run[i - 1].voltage_v - run[i].voltage_v);
+    ah[i - 1] + (ah[i] - ah[i - 1]) * part.clamp(0.0, 1.0)
+}
+
+// ---------------------------------------------------------------- 係数の組
+
+/// 密閉型（VRLA）12V 17Ah。小さい電流の放電と、そのあとの休止に合わせた係数。
+///
+/// 求め方は [`fitted_vrla_17ah`]。ここには、その結果を丸めて書いた。2つが食い違わないことは
+/// テスト `written_values_match_the_fit` で確かめている。
+///
+/// | 係数 | 既定値を容量で換算 | 実測から | 何から決めたか |
+/// |---|---|---|---|
+/// | 比重 満 / 空 | 1.265 / 1.100 | 1.340 / 1.046 | 休止2時間後の電圧 |
+/// | オーム抵抗 | 12.2mΩ | 11.0mΩ | インピーダンス測定 |
+/// | 速い分極 | 4.1mΩ | 87mΩ | 止めて10秒で戻る電圧 |
+/// | 遅い分極 | 8.2mΩ | 104mΩ | 10秒後から2時間後までの戻り |
+/// | 遅い分極の時定数 | 900秒 | 970秒 | 同上 |
+/// | Peukert指数 | 1.20 | 1.0（効果なし） | 0.5〜3Aの放電7回の傾き |
+///
+/// 分極の抵抗が20倍も違うのは、既定値が150Aの始動を思い描いた値で、こちらは1A前後の
+/// 値だから。2.5A以上では既定値よりずれが大きく、**始動の計算には使えない**（150Aを流し続けると、分極だけで28Vになってしまう）。
+pub fn vrla_17ah() -> BatteryParams {
+    BatteryParams {
+        capacity_ah: VRLA_CAPACITY_AH,
+        peukert_k: 1.0,
+        specific_gravity_full: 1.340,
+        specific_gravity_empty: 1.046,
+        resistance_base_ohm: 0.011,
+        polarization_fast_resistance_ohm: 0.087,
+        polarization_resistance_ohm: 0.104,
+        relaxation_tau_s: 970.0,
+        initial_soc: 1.0,
+        // 速い分極の時定数、充電効率、気温は、このデータから決まらないので既定値のまま
+        ..BatteryParams::automotive_12v()
+    }
+}
+
+/// [`vrla_17ah`] の値を、電池2のデータから計算し直す。電池1と定電流の放電は使わない
+/// （Peukert指数だけは、電流を変えた放電が要るので定電流のほうから決めた）。
+pub fn fitted_vrla_17ah() -> BatteryParams {
+    // 電池2の行だけを (残量, 休止後の電圧, オーム抵抗) にする
+    let rest: Vec<(f64, f64, f64)> = table(data::GITT_REST)
+        .iter()
+        .filter(|r| r[0] == 2.0)
+        .map(|r| (1.0 - r[1] / VRLA_CAPACITY_AH, r[3], r[4] / 1000.0))
+        .collect();
+    let (full, empty) = fit_ocv(rest.iter().map(|r| (r.0, r.1)));
+    let known = BatteryParams {
+        capacity_ah: VRLA_CAPACITY_AH,
+        peukert_k: 1.0,
+        specific_gravity_full: full,
+        specific_gravity_empty: empty,
+        resistance_base_ohm: fit_ohmic(rest.iter().map(|r| (r.0, r.2))),
+        initial_soc: 1.0,
+        ..BatteryParams::automotive_12v()
+    };
+    fit_polarization(&known, &parse(data::GITT_BATTERY2))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 全体のずれ (V)。満充電から始まるGITT用。
+    fn gitt_error(params: &BatteryParams, csv: &str) -> f64 {
+        let samples = parse(csv);
+        rms_error_v(&replay(params, 1.0, &samples), &samples, 0.0)
+    }
+
+    /// 最初の2時間で始めの残量を決め、そのあと9割を出し終わるまでを予測したときのずれ (V)。
+    fn run_error(params: &BatteryParams, run: &[Sample]) -> f64 {
+        let soc = initial_soc_from_start(params, run, 7200.0);
+        let part = first_part(run, 0.9);
+        rms_error_v(&replay(params, soc, part), part, 7200.0)
+    }
+
+    fn close(written: f64, fitted: f64) {
+        assert!((written / fitted - 1.0).abs() < 0.03, "書いた値 {written}、求めた値 {fitted}");
+    }
 
     #[test]
     fn data_is_in_time_order_and_adds_up() {
@@ -160,6 +386,65 @@ mod tests {
         assert_eq!(constant_current_runs().len(), 7);
         // 間引いても、流れた電気の量は元のデータと同じ
         let ah = discharged_ah(&parse(data::GITT_BATTERY2));
-        assert!((ah[ah.len() - 1] - 22.05).abs() < 0.01);
+        assert!((ah[ah.len() - 1] - VRLA_CAPACITY_AH).abs() < 0.01);
+    }
+
+    #[test]
+    fn written_values_match_the_fit() {
+        for (w, f) in [(vrla_17ah(), fitted_vrla_17ah())] {
+            close(w.specific_gravity_full, f.specific_gravity_full);
+            close(w.specific_gravity_empty, f.specific_gravity_empty);
+            close(w.resistance_base_ohm, f.resistance_base_ohm);
+            close(w.polarization_fast_resistance_ohm, f.polarization_fast_resistance_ohm);
+            close(w.polarization_fast_tau_s, f.polarization_fast_tau_s);
+            close(w.polarization_resistance_ohm, f.polarization_resistance_ohm);
+            close(w.relaxation_tau_s, f.relaxation_tau_s);
+        }
+    }
+
+    #[test]
+    fn fit_recovers_known_values_from_made_up_data() {
+        // 答えの分かっている電池で波形を作り、同じ手順で元の値に戻れるか
+        let truth = vrla_17ah();
+        let mut samples = parse(data::GITT_BATTERY2);
+        let made = replay(&truth, 1.0, &samples);
+        for (s, v) in samples.iter_mut().zip(made) { s.voltage_v = v; }
+        let found = fit_polarization(&truth, &samples);
+        assert!((found.relaxation_tau_s / truth.relaxation_tau_s - 1.0).abs() < 0.05, "{found:?}");
+        let slow = found.polarization_resistance_ohm / truth.polarization_resistance_ohm;
+        assert!((slow - 1.0).abs() < 0.05, "{found:?}");
+        // 速い成分は「10秒で戻るぶん」と決めたので、残る e^-2 のぶんだけ小さく出る
+        let fast = found.polarization_fast_resistance_ohm / truth.polarization_fast_resistance_ohm;
+        assert!((0.8..1.0).contains(&fast), "{found:?}");
+    }
+
+    #[test]
+    fn closer_than_defaults_on_a_battery_not_used_for_fitting() {
+        let before = gitt_error(&automotive_scaled_to(VRLA_CAPACITY_AH), data::GITT_BATTERY1);
+        let after = gitt_error(&vrla_17ah(), data::GITT_BATTERY1);
+        assert!(after < before / 2.0, "{before} → {after}");
+    }
+
+    #[test]
+    fn closer_than_defaults_only_while_the_current_is_small() {
+        for run in constant_current_runs() {
+            let amps = mean_current_a(&run);
+            let before = run_error(&automotive_scaled_to(VRLA_CAPACITY_AH), &run);
+            let after = run_error(&vrla_17ah(), &run);
+            if amps < 1.6 {
+                assert!(after < before / 3.0, "{amps:.1}A: {before} → {after}");
+            }
+            if amps > 2.4 {
+                // 合わせた電流の3倍。分極を電流に比例させる式なので、下げすぎてしまう
+                assert!(after > before, "{amps:.1}A: {before} → {after}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_peukert_effect_between_half_and_three_amperes() {
+        // 既定値の1.20なら、電流を0.5Aから3Aにすると残量の減り方が1.4倍になるはず
+        let k = peukert_from_runs(&constant_current_runs());
+        assert!((0.93..1.03).contains(&k), "k={k}");
     }
 }
