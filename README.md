@@ -32,6 +32,7 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/estimate/       残量の推定くらべ（app の見方3の参照実装）
   src/measured.rs     公開データに合わせた係数の組と、実測とのずれ
   src/measured/crank.rs  始動の200Aと気温の効きを、実測に合わせる
+  src/measured/page.rs   web/measured.html に埋める数字を作る
   data/               公開データの抜き書き（出典とライセンスは data/README.md）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
@@ -54,6 +55,7 @@ cargo run --example cranking_ocv # CLIデモ
 cargo run --example patterns     # CLIデモ（6つの現象の要点）
 cargo run --release --example tune_estimators  # 推定器の調整を選んだ表
 cargo run --example measured     # CLIデモ（実測とのずれと、合わせた係数）
+cargo run --example measured_page  # web/measured.html に埋める数字を1行で書き出す
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
 
@@ -82,7 +84,7 @@ rustup target add wasm32-unknown-unknown
    `coulomb` → `rest_ocv` → `observer` → `kalman` と、短い順に写す
 9. `crates/pbacid-core/src/measured.rs` — 実測データから係数を求める。`cell.rs` の
    「二段の回復」を、逆向きにたどって抵抗と時定数を出す。続けて `measured/crank.rs` を
-   読むと、同じ考え方で、始動の抵抗と気温の効きが出る
+   読むと、同じ考え方で、始動の抵抗と気温の効きが出る。結果の図は `web/measured.html`
 10. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
@@ -91,7 +93,10 @@ rustup target add wasm32-unknown-unknown
 
 - 対象は車載12V系（6セル）。電圧表示は12V系基本、セル単体値併記。
 - 教育用モデル。既定の係数は典型オーダーで実測値ではない。拡散は無次元スケーリング。
-- 実測に合わせた係数は `measured.rs` に別の組として置く。既定値とは混ぜない。
+- 実測に合わせた係数は `measured.rs` に別の組として置く。既定値とは混ぜない。使うのは
+  `web/measured.html` だけで、ほかの画面はどれも既定値で計算する。
+- `web/measured.html` は、Rustで計算した数字を描くだけ。式は書かず、数字は
+  `measured_page` の出力で置きかえる。ずれたらテストが失敗する。
 - Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
 - `web/` は単一HTML・外部依存なし。`app/` は役割ごとにファイルを分け、Viteでまとめる。
   動くときに読み込む外部のコードはどちらにもない（`app/` の依存は開発用だけ）。
@@ -109,7 +114,8 @@ rustup target add wasm32-unknown-unknown
 
 ### TODO（育成候補、優先順）
 
-`app/` では1と3が済んでいる。`web/` の2ページは、JSに同じ式を置いたまま。
+`app/` では1と3が済んでいる。`web/` の `simulator.html` と `patterns.html` は、JSに
+同じ式を置いたまま。
 
 1. **WASM連携**: Rustコアを `wasm32-unknown-unknown` の素のcdylib＋手書きグルーで
    Web側から呼ぶ（wasm-bindgen導入は要否を検討してから）。原型ではJSに同じ式を置いた。
