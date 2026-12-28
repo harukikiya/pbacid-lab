@@ -218,13 +218,13 @@ pub fn load_error_v(set: impl Fn(f64) -> CrankSet, pulses: &[Pulse]) -> f64 {
 /// 200Aを `t` 秒流したとき、抵抗1Ω・時定数 `tau` の分極がどこまで育つか (V)。
 fn grown(t: f64, tau: f64) -> f64 { CURRENT_A * (1.0 - (-t / tau).exp()) }
 
-/// 200Aを `t` 秒流したとき、残量が減ってOCVそのものが下がる分 (V)。
+/// 200Aを流したとき、残量が減ってOCVそのものが下がる分 (V)。[`LOAD_TIMES_S`] の順。
 ///
 /// 3秒でも0.02Vほどある。引いておかないと、3秒間ずっと下がり続ける遅い分極に混ざり、
 /// 抵抗が1割ほど大きく出る（テスト `fit_recovers_known_values_from_made_up_data` で気づいた）。
-fn ocv_fall_v(t: f64) -> f64 {
+pub(super) fn ocv_falls_v() -> [f64; 10] {
     let (full, empty) = fit_crank_ocv();
-    6.0 * (full - empty) * CURRENT_A * t / 3600.0 / CAPACITY_AH
+    LOAD_TIMES_S.map(|t| 6.0 * (full - empty) * CURRENT_A * t / 3600.0 / CAPACITY_AH)
 }
 
 /// 遅い分極の時定数 (秒) を、止めて5秒後から5分後までの戻りから求める。
@@ -267,7 +267,7 @@ pub struct Shape {
 /// 流している間の下がり方の形から、2つの分極を求める。
 ///
 /// 0.1秒の電圧を基準にして、そこからさらに下がった分だけを見る。オーム損は電流が同じなら
-/// 変わらないので、引き算で消える。OCVが下がった分も引く（`ocv_fall_v`）。残るのは、すぐ落ち着く分（速い分極）と、3秒間ずっと
+/// 変わらないので、引き算で消える。OCVが下がった分も引く（`ocv_falls_v`）。残るのは、すぐ落ち着く分（速い分極）と、3秒間ずっと
 /// 下がり続ける分（遅い分極）の足し算になる。
 ///
 /// 速いほうの時定数を仮に決めると、2つの抵抗は連立方程式1つで出る。
@@ -278,7 +278,7 @@ pub struct Shape {
 /// ```
 pub fn fit_shape(pulses: &[Pulse]) -> Shape {
     let slow_tau_s = fit_slow_tau(pulses);
-    let fall = LOAD_TIMES_S.map(ocv_fall_v);
+    let fall = ocv_falls_v();
     let solve = |tau: f64| {
         let from_first = |t: f64, tau: f64| grown(t, tau) - grown(LOAD_TIMES_S[0], tau);
         let rows: Vec<(f64, f64, f64)> = pulses
@@ -308,7 +308,7 @@ pub fn fit_shape(pulses: &[Pulse]) -> Shape {
 ///
 /// 残量による増え方は本体の式のまま使う（`fit_ohmic`）。
 pub fn ohmic_at(pulses: &[Pulse], shape: &Shape, temperature_c: f64) -> f64 {
-    let fall = LOAD_TIMES_S.map(ocv_fall_v);
+    let fall = ocv_falls_v();
     fit_ohmic(pulses.iter().filter(|p| p.temperature_c == temperature_c).flat_map(|p| {
         (0..10).map(move |i| {
             let t = LOAD_TIMES_S[i];
@@ -348,29 +348,38 @@ impl Cold {
     pub fn acid_share(&self) -> f64 { self.acid_ohm / (self.lead_ohm + self.acid_ohm) }
 }
 
+/// 1回分の10点を、[`fit_cold`] の連立方程式の行 `(3つの倍率, 測った抵抗)` にする。
+///
+/// 倍率は順に、鉛の部分、液の部分、使うほど下がる分に掛かる。気温と残量だけで決まり、
+/// 係数にはよらない。測った抵抗 (Ω) は、下がり幅から分極とOCVの分を引き、電流で割ったもの。
+/// `fall` は [`ocv_falls_v`] の値。何度も呼ぶときに毎回求め直さなくて済むよう、外から渡す。
+pub(super) fn cold_rows(
+    pulse: &Pulse,
+    shape: &Shape,
+    fall: &[f64; 10],
+) -> [([f64; 3], f64); 10] {
+    let cold = resistivity_ratio(pulse.temperature_c);
+    std::array::from_fn(|i| {
+        let t = LOAD_TIMES_S[i];
+        let polarization = shape.fast_ohm * grown(t, shape.fast_tau_s)
+            + shape.slow_ohm * grown(t, shape.slow_tau_s);
+        let soc = pulse.soc() - CURRENT_A * t / 3600.0 / CAPACITY_AH;
+        let low = 1.0 + 1.5 * (1.0 - soc).powi(2); // 残量で増える分。本体の式のまま
+        let used = (1.0 - soc) / soc;
+        let ohm = (pulse.rest_v - pulse.load_v[i] - fall[i] - polarization) / CURRENT_A;
+        ([low, low * cold, used * cold * cold], ohm)
+    })
+}
+
 /// 硫酸の式の3つの抵抗を、下がり幅から求める。
 ///
 /// 下がり幅から分極とOCVの分を引いて電流で割ると、残りは「3つの抵抗 × 決まった倍率」の
 /// 足し算になる。倍率は気温と残量だけで決まるので、いちばん合う3つの抵抗は、連立方程式1つで
 /// 出る。気温を変えた測定が3つあるから、寒さで変わる分と変わらない分を分けられる。
 pub fn fit_cold(pulses: &[Pulse], shape: &Shape) -> Cold {
-    let fall = LOAD_TIMES_S.map(ocv_fall_v);
-    let rows: Vec<([f64; 3], f64)> = pulses
-        .iter()
-        .flat_map(|p| {
-            let cold = resistivity_ratio(p.temperature_c);
-            (0..10).map(move |i| {
-                let t = LOAD_TIMES_S[i];
-                let polarization = shape.fast_ohm * grown(t, shape.fast_tau_s)
-                    + shape.slow_ohm * grown(t, shape.slow_tau_s);
-                let soc = p.soc() - CURRENT_A * t / 3600.0 / CAPACITY_AH;
-                let low = 1.0 + 1.5 * (1.0 - soc).powi(2); // 残量で増える分。本体の式のまま
-                let used = (1.0 - soc) / soc;
-                let ohm = (p.rest_v - p.load_v[i] - fall[i] - polarization) / CURRENT_A;
-                ([low, low * cold, used * cold * cold], ohm)
-            })
-        })
-        .collect();
+    let fall = ocv_falls_v();
+    let rows: Vec<([f64; 3], f64)> =
+        pulses.iter().flat_map(|p| cold_rows(p, shape, &fall)).collect();
     let [lead_ohm, acid_ohm, used_up_ohm] = least_squares(&rows);
     Cold { lead_ohm, acid_ohm, used_up_ohm }
 }
