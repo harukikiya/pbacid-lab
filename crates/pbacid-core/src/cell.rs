@@ -35,11 +35,23 @@
 //! 鉛蓄電池で典型的に1.1〜1.3）で実効容量を補正する。
 //! クランキングのような大電流短時間放電で効いてくる。
 
+use crate::acid::resistivity_ratio;
+
 /// 寒さでオーム抵抗が増える式。どれも25℃で1倍になる。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ColdLaw {
     /// 1℃冷えるごとに、同じ割合で増える: `exp(傾き × (25 − T))`。かっこの中は傾き (1/℃)。
     SameRate(f64),
+    /// 液（硫酸）が受け持つ割合だけが、測った抵抗率のとおりに増える。残りの、格子や
+    /// つなぎ目の鉛は変わらないとみなす。かっこの中は、25℃で液が受け持つ割合（0〜1）。
+    ///
+    /// ```text
+    /// R(T) = R(25℃) × ( (1 − 割合)  +  割合 × ρ(T)/ρ(25℃) )
+    ///                    鉛の部分       硫酸の部分
+    /// ```
+    ///
+    /// `ρ` は [`crate::acid`]。寒くなるほど増え方が急になる。
+    AcidShare(f64),
 }
 
 impl ColdLaw {
@@ -47,6 +59,7 @@ impl ColdLaw {
     pub fn factor(self, temperature_c: f64) -> f64 {
         match self {
             ColdLaw::SameRate(slope) => (slope * (25.0 - temperature_c)).exp(),
+            ColdLaw::AcidShare(share) => 1.0 - share + share * resistivity_ratio(temperature_c),
         }
     }
 }
@@ -288,6 +301,16 @@ mod tests {
         let r25 = b.internal_resistance_ohm();
         b.set_temperature_c(-10.0);
         assert!(b.internal_resistance_ohm() > r25 * 2.0);
+    }
+
+    #[test]
+    fn cold_laws_agree_at_25_and_bend_differently() {
+        let (same, acid) = (ColdLaw::SameRate(0.0134), ColdLaw::AcidShare(0.43));
+        assert!((same.factor(25.0) - 1.0).abs() < 1e-12 && (acid.factor(25.0) - 1.0).abs() < 1e-12);
+        // 液が受け持つ分がなければ、寒くても変わらない
+        assert_eq!(ColdLaw::AcidShare(0.0).factor(-30.0), 1.0);
+        // −5℃までは硫酸の式のほうが小さく、−30℃では追いこす
+        assert!(acid.factor(-5.0) < same.factor(-5.0) && acid.factor(-30.0) > same.factor(-30.0));
     }
 
     #[test]

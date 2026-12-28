@@ -21,6 +21,7 @@
 //!
 //! - [`cell`]: バッテリー本体のモデル。SOC、OCV曲線、内部抵抗、
 //!   Peukert効果、温度依存、そして**分極の緩和によるOCVへの収束**。
+//! - [`acid`]: 硫酸の抵抗率と気温。寒さで抵抗が増える式の土台になる測定。
 //! - [`diffusion`]: 電極間の硫酸濃度分布の2D拡散グリッド（CPU参照実装）。
 //!   Web側（WebGPUコンピュート）はこの参照実装と同じ式をGPUで計算する。
 //! - [`patterns`] は、見たい現象を1つに絞った6つの計算。
@@ -58,6 +59,7 @@
 //! assert!((v_rest - bat.ocv_v()).abs() < 0.05); // ほぼOCVに収束
 //! ```
 
+pub mod acid;
 pub mod cell;
 pub mod diffusion;
 pub mod estimate;
