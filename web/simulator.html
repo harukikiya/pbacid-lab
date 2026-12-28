@@ -92,14 +92,19 @@ applyTheme("auto");
 
 // ===== モデル（Rustコア cell.rs と同じ式） =====
 const P = {cells:6, capAh:45, peukertK:1.20, sgFull:1.265, sgEmpty:1.100,
-  rBase:0.006, rPolFast:0.002, tauFast:5, rPol:0.004, chargeEff:0.90};
+  rBase:0.006, acidShare:0.43, knee:5.6, rPolFast:0.0135, tauFast:5, rPol:0.027, chargeEff:0.90};
+// 硫酸35%の抵抗率が、25℃の何倍か（acid.rs。1934年の米国標準局の測定から）
+const acidOhm = T=>10**(1/(0.929+0.00888*T))/6, acidRatio = T=>acidOhm(T)/acidOhm(25);
 let S;
 function reset(){ S={soc:0.90, polFast:0, pol:0, t:0, hist:[]}; initGrid(); }
 const sg = ()=>P.sgEmpty+(P.sgFull-P.sgEmpty)*S.soc;
 const ocv = ()=>(sg()+0.845)*P.cells;
+// 寒さで増えるのは、抵抗のうち液（硫酸）が受け持つ割合だけ
 function resistance(tempC){
-  return P.rBase*(1+1.5*(1-S.soc)**2)*Math.exp(0.034*(25-tempC));
+  return P.rBase*(1+1.5*(1-S.soc)**2)*(1-P.acidShare+P.acidShare*acidRatio(tempC));
 }
+// 分極から見た電流。小さいうちはIと同じで、kneeより大きいと伸びが鈍る
+const bent = I=>P.knee*Math.asinh(I/P.knee);
 function effCap(I){
   if(I<=0) return P.capAh;
   return Math.min(P.capAh*((P.capAh/20)/I)**(P.peukertK-1), P.capAh*1.15);
@@ -107,7 +112,7 @@ function effCap(I){
 function stepModel(I, dt, tempC, tauSlow){
   const dq = I>=0 ? I*dt/3600/effCap(I)*P.capAh : I*dt/3600*P.chargeEff;
   S.soc = Math.min(1, Math.max(0, S.soc - dq/P.capAh));
-  const relax=(v,r,tau)=>{const tg=I*r; return tg+(v-tg)*Math.exp(-dt/tau);};
+  const relax=(v,r,tau)=>{const tg=bent(I)*r; return tg+(v-tg)*Math.exp(-dt/tau);};
   S.polFast = relax(S.polFast, P.rPolFast, P.tauFast);
   S.pol = relax(S.pol, P.rPol, tauSlow);
   S.t += dt;

@@ -125,18 +125,23 @@ svg .dot{stroke:var(--card);stroke-width:2}
 
 // ===== 共通の計算（cell.rs と patterns/mod.rs と同じ式） =====
 const P = {cells:6, capAh:45, peukertK:1.20, sgFull:1.265, sgEmpty:1.100,
-  rBase:0.006, rPolFast:0.002, tauFast:5, rPol:0.004, tauSlow:900, chargeEff:0.90};
+  rBase:0.006, acidShare:0.43, knee:5.6, rPolFast:0.0135, tauFast:5, rPol:0.027, tauSlow:900, chargeEff:0.90};
 const clamp = (v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 const range = (n,f)=>Array.from({length:n},(_,i)=>f(i));
 const sgOf = s=>P.sgEmpty+(P.sgFull-P.sgEmpty)*s;
 const ocvOf = s=>(sgOf(s)+0.845)*P.cells;
-const resistance = (s,T)=>P.rBase*(1+1.5*(1-s)**2)*Math.exp(0.034*(25-T));
+// 硫酸35%の抵抗率が、25℃の何倍か（acid.rs。1934年の米国標準局の測定から）
+const acidOhm = T=>10**(1/(0.929+0.00888*T))/6, acidRatio = T=>acidOhm(T)/acidOhm(25);
+// 寒さで増えるのは、抵抗のうち液（硫酸）が受け持つ割合だけ
+const resistance = (s,T)=>P.rBase*(1+1.5*(1-s)**2)*(1-P.acidShare+P.acidShare*acidRatio(T));
+// 分極から見た電流。小さいうちはIと同じで、kneeより大きいと伸びが鈍る
+const bent = I=>P.knee*Math.asinh(I/P.knee);
 const effCap = I=>I<=0 ? P.capAh : Math.min(P.capAh*(P.capAh/20/I)**(P.peukertK-1), P.capAh*1.15);
 // 放電電流Iをsec秒流したあとの残量
 const drain = (s,I,sec)=>clamp(s-I*sec/3600/effCap(I),0,1);
 const relax = (v,target,dt,tau)=>target+(v-target)*Math.exp(-dt/tau);
-// 残量が尽きる直前の落ち込み（係数は仮定）
-const exhaustion = (I,s)=>I<=0 ? 0 : 0.002*I*(1-clamp(s,1e-3,1))/clamp(s,1e-3,1);
+// 使うほど下がり、尽きる直前に急に落ち込む分（係数は仮定。寒いと抵抗率の2乗で増える）
+const exhaustion = (I,s,T)=>I<=0 ? 0 : 0.002*I*acidRatio(T)**2*(1-clamp(s,1e-3,1))/clamp(s,1e-3,1);
 
 // ===== 共通の図（SVGの文字列を返す） =====
 const f1 = v=>v.toFixed(1), pct = s=>Math.round(s*100)+"%";
@@ -170,16 +175,16 @@ function crankPass(T){
 }
 function crankMin(soc,T,I){
   const s=drain(soc,I,CRANK_S);
-  return ocvOf(s)-I*resistance(s,T)-relax(0,I*P.rPolFast,CRANK_S,P.tauFast)
-    -relax(0,I*P.rPol,CRANK_S,P.tauSlow)-exhaustion(I,s);
+  return ocvOf(s)-I*resistance(s,T)-relax(0,bent(I)*P.rPolFast,CRANK_S,P.tauFast)
+    -relax(0,bent(I)*P.rPol,CRANK_S,P.tauSlow)-exhaustion(I,s,T);
 }
 const crankPasses = (soc,T,I)=>crankMin(soc,T,I)>=crankPass(T);
 function crankRun(soc,T,I){
   let s=soc, fast=0, slow=0;
   const on=Math.round(CRANK_S/CRANK_DT), last=Math.round((CRANK_S+8)/CRANK_DT);
   return range(last+21,k=>{const i=k-20, cur=i>0&&i<=on?I:0;
-    if(i>0){s=drain(s,cur,CRANK_DT); fast=relax(fast,cur*P.rPolFast,CRANK_DT,P.tauFast); slow=relax(slow,cur*P.rPol,CRANK_DT,P.tauSlow);}
-    return {t:i*CRANK_DT, v:ocvOf(s)-cur*resistance(s,T)-fast-slow-exhaustion(cur,s)};});
+    if(i>0){s=drain(s,cur,CRANK_DT); fast=relax(fast,bent(cur)*P.rPolFast,CRANK_DT,P.tauFast); slow=relax(slow,bent(cur)*P.rPol,CRANK_DT,P.tauSlow);}
+    return {t:i*CRANK_DT, v:ocvOf(s)-cur*resistance(s,T)-fast-slow-exhaustion(cur,s,T)};});
 }
 const coldCrank = {
   id:"cold-crank", name:"寒い朝の始動",
@@ -227,7 +232,7 @@ const coldCrank = {
       +dot(F.X(p.temp),F.Y(p.soc),"var(--fg)"));
   },
   why:"端子電圧は <code>OCV − I·R − 分極</code> です。冷えると内部抵抗Rが増えるので、同じ電流でも I·R が大きくなります。残量が減ってもRは増えるため、寒さと残量不足が重なると急に苦しくなります。",
-  limits:["抵抗の温度変化は、10℃下がるごとに約1.4倍という、いまのシミュレーターと同じ式です。",
+  limits:["寒さで増えるのは、抵抗のうち液（硫酸）が受け持つ分です。硫酸の抵抗率の測定（1934年、米国標準局）と、始動用15Ahの測定に合わせた割合（43%）を使いました。45Ahの電池で測った値ではありません。",
     "赤い点線はDENSOの整備資料にある負荷試験の合格電圧です。試験はCCAの半分の電流を15秒流すので、ここでの3秒とは条件が違います。",
     "残量が尽きる直前の落ち込みは、係数を仮定して足しました。",
     "始動の瞬間の突入電流、回転にともなう脈動、放電による発熱は省いています。"],
@@ -286,7 +291,7 @@ const parked = {
 function tripPark(s,p,hours){return drain(s,p.darkA,hours*3600);}
 function tripDrive(s,p){
   s=drain(s,150,CRANK_S);
-  const cold=Math.exp(-0.034*(25-p.temp)); // 低温での入りにくさ（仮定）
+  const cold=Math.exp(-0.034*(25-p.temp)); // 低温での入りにくさ（仮定。short_trips.rs の COLD_CHARGE_PER_C）
   return 1-(1-s)*Math.exp(-P.chargeEff*cold*p.min/60);
 }
 function tripsRun(p,soc,weeks){
@@ -347,7 +352,7 @@ const shortTrips = {
   },
   why:"鉛蓄電池は満充電に近いほど電流が入りにくくなります。短い走行では、最後の1〜2割がなかなか戻りません。残量が下がると入りやすくなるので、減る量と入る量が等しくなるところで止まります。",
   limits:["入る電流は「満充電までに足りないAhの値まで」という、アンペアアワー則の目安で決めました。上限の目安なので、実車より入りやすい側の見積もりです。",
-    "寒いと入りにくくなる度合いは、内部抵抗の温度変化を流用した仮定です。",
+    "寒いと入りにくくなる度合いは、10℃下がるごとに約7割という仮定です。放電の測定からは決まらないので、抵抗の式を実測に合わせたあとも変えていません。",
     "乗る日は朝8時と夕方18時に1回ずつ走り、毎回150Aで3秒始動します。",
     "走行中の電装品の消費と、オルタネーターの充電制御は入れていません。"],
 };
@@ -494,7 +499,7 @@ const stratification = {
 
 // ===== パターン6: 弱いセル（weak_cell.rs） =====
 const CUTOFF=10.5;
-const cellV = (s,I)=>Math.max(0,(ocvOf(s)-I*(resistance(s,25)+P.rPolFast+P.rPol)-exhaustion(I,s))/P.cells);
+const cellV = (s,I)=>Math.max(0,(ocvOf(s)-I*resistance(s,25)-bent(I)*(P.rPolFast+P.rPol)-exhaustion(I,s,25))/P.cells);
 function weakRun(ratio,I){
   const per=I/60/effCap(I), log=[];
   for(let i=0;;i++){
