@@ -3,3 +3,4 @@
 pub mod gap;
 pub mod net;
 pub mod rest;
+pub mod search;
