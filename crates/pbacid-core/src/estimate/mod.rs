@@ -5,12 +5,14 @@
 
 pub mod belief;
 pub mod coulomb;
+pub mod kalman;
 pub mod observer;
 pub mod rest_ocv;
 pub mod truth;
 pub mod usage;
 
 use crate::cell::BatteryParams;
+use usage::NOISE_V;
 
 /// ほんとうの、最初の残量（0〜1）。
 pub const START_SOC: f32 = 0.70;
@@ -122,6 +124,14 @@ pub struct Tuning {
     pub observer_p: f32,
     /// オブザーバ: 差の合計1V·秒につき、1秒で残量をいくつ戻すか (1/(V·秒²))。
     pub observer_i: f32,
+    /// EKF: 最初の残量のあやしさ（標準偏差、0〜1の割合）。
+    pub kalman_start: f32,
+    /// EKF: 数えているだけで増える、残量のあやしさ（1秒あたりの標準偏差、1/√秒）。
+    pub kalman_drift: f32,
+    /// EKF: 分極の予想がどれくらい外れると見ておくか（標準偏差、V）。
+    pub kalman_slow_v: f32,
+    /// EKF: 電圧計のノイズ（標準偏差、V）。
+    pub kalman_noise_v: f32,
 }
 
 impl Tuning {
@@ -135,6 +145,10 @@ impl Tuning {
             ahead_max_v: 0.04,
             observer_p: 1.0 / (8.0 * 3600.0), // 差が約3分の1に縮むまで8時間
             observer_i: 0.0,
+            kalman_start: 0.15,
+            kalman_drift: 3e-5, // 1時間で約0.2ポイント、1日で約0.9ポイント
+            kalman_slow_v: 0.04,
+            kalman_noise_v: NOISE_V as f32,
         }
     }
 }
