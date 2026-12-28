@@ -3,6 +3,8 @@
 //! 実際の車では、ほんとうの残量は測れない。シミュレーターなら答えを知っているので、
 //! 推定がどれだけ外れたかを1刻みごとに確かめられる。
 
+pub mod belief;
+pub mod coulomb;
 pub mod truth;
 pub mod usage;
 
