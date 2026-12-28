@@ -1,81 +1,82 @@
-//! PINNで硫酸の広がる速さを当て、普通の合わせ方と比べる。
+//! PINNの答えを、正解と並べて表示する。
 //!
 //! `cargo run --release --example pinn`
 //!
-//! `--release` をつけると、4つの芯がある計算機で20秒ほど。つけないと何十倍も遅い。
+//! 1と2には正解がある。3の実測には、拡散係数の正解がない。`--release` をつけると、4つの芯が
+//! ある計算機で20秒ほど。つけないと何十倍も遅い。
 
 use pbacid_core::measured::VRLA_CAPACITY_AH;
 use pbacid_core::pinn::{gap::*, rest::*, search::*, train::*};
-use std::time::Instant;
 
 /// 乱数の種を変えて学習する回数。ネットは始めの重みで結果が少し変わるため。
 const SEEDS: u64 = 6;
 
 fn main() {
-    let begin = Instant::now();
     let table = Table::solve(SETTLED);
-    let solve_time = begin.elapsed();
-    // 時間は、ほかに何も動いていないときに1回だけ測る
-    let begin = Instant::now();
-    let first = taught(1);
-    let teach_time = begin.elapsed();
-
+    // 種ごとに別のネットを、芯の数だけ同時に学習する。見せるのは式だけ
+    let pinns: Vec<Pinn> = at_once(1..=SEEDS, taught);
     let (one, two) = (cycles(1), cycles(2));
     // 1Aあたり1Ahの偏りが、電圧に直すと何Vか（約0.07V）
     let volt = mean_volt(&two);
     let shortage = |d: f64| { let t = &table; move |time: f64| Clock::new(d).pulse(|s| t.at(s), ON_S, time) };
+    let paper = literature_d(4.0);
 
-    let target = Recovery::from_measured(&two, FROM_S);
-    let begin = Instant::now();
-    learn_d(&first, &target);
-    let learn_time = begin.elapsed();
-    // 残りの種は、芯の数だけ同時に学習する
-    let pinns: Vec<Pinn> = std::iter::once(first).chain(at_once(2..=SEEDS, taught)).collect();
+    println!("1. 式だけで、極板の間の濃さを解く");
+    println!("   見せたもの: 式だけ。正解: 同じ式をマスに分けて解いた値（PINNには見せていない）");
+    println!("   数字は、1Aを流したとき、硫酸が平均より何mAh分多いか");
+    let clock = Clock::new(paper).per_s;
+    let [a, b] = borders();
+    let places = [("負極の真ん中", 0.0), ("負極の端", a), ("間の真ん中", (a + b) / 2.0), ("正極の端", b), ("正極の真ん中", 1.0)];
+    for minutes in [1.0, 5.0, 60.0] {
+        let s = clock * 60.0 * minutes;
+        let (correct, mah) = (Table::solve(s), -1000.0 / (3600.0 * clock));
+        println!("   {minutes}分後      正解     PINN（種1）");
+        for (name, z) in places {
+            println!("     {name}  {:>7.1}  {:>7.1}", correct.last_at(z) * mah, pinns[0].shape(z, s)[0] * mah);
+        }
+    }
 
-    println!("1. 答えの分かっている計算データ（休止の始めから。答えの何倍になったか）");
-    println!("   正解の D     雑音    普通の合わせ方   PINN（種{SEEDS}つの最小〜最大）");
+    println!("\n2. 電圧の点から、拡散係数を当てる");
+    println!("   見せたもの: 式と、正解の D から作った電圧の点。正解: 作るときに決めた D（見せていない）");
+    println!("   正解の D     点の雑音   PINNの答え ÷ 正解（種{SEEDS}つの最小〜最大）   普通の合わせ方 ÷ 正解");
     let times = Recovery::from_measured(&two, 0.0);
-    for d in [1e-10, 3e-10, 1e-9, literature_d(4.0)] {
+    for d in [1e-10, 3e-10, 1e-9, paper] {
         for (name, noise) in [("なし  ", 0.0), ("0.5mV ", 0.0005 / volt)] {
             let made: Vec<Recovery> = (0..SEEDS).map(|seed| Recovery::made_up(&times, shortage(d), noise, seed)).collect();
             let plain: Vec<f64> = made.iter().map(|m| best_d(&table, m) / d).collect();
             let learned = at_once(pinns.iter().zip(&made), |(pinn, m)| learn_d(pinn, m) / d);
-            println!("   {d:.1e}    {name}  {}      {}", span(&plain), span(&learned));
+            println!("   {d:.1e}    {name}    {}                        {}", span(&learned), span(&plain));
         }
     }
 
-    println!("\n2. 実測（電池2の休止、5分後から2時間後）");
-    let begin = Instant::now();
+    println!("\n3. 実測の電圧から、拡散係数を当てる（電池2の休止、5分後から2時間後）");
+    println!("   見せたもの: 式と、測った電圧の点。正解: ない。この電池の D を直接測った値は見つかっていない");
+    let target = Recovery::from_measured(&two, FROM_S);
     let d = best_d(&table, &target);
-    let search_time = begin.elapsed();
     let learned = at_once(&pinns, |p| learn_d(p, &target));
-    println!("   普通の合わせ方 {d:.2e} m²/s");
-    println!("   PINN          {} m²/s", learned.iter().map(|d| format!("{d:.2e}")).collect::<Vec<_>>().join("  "));
-    println!("   文献の値      {:.1e}〜{:.1e} m²/s（濃さによる）", literature_d(0.0), literature_d(5.6));
+    println!("   PINNの答え      {} m²/s", learned.iter().map(|d| format!("{d:.2e}")).collect::<Vec<_>>().join("  "));
+    println!("   普通の合わせ方  {d:.2e} m²/s（同じ式を使うので、同じ答えになる。正解の証拠にはならない）");
+    println!("   文献の範囲      {:.1e}〜{:.1e} m²/s（自由な液で測った値。濃さによる）", literature_d(0.0), literature_d(5.6));
 
-    println!("\n3. 確かめ（mV）               休止で当てた D   文献の D（4mol/L）   実測");
-    let paper = literature_d(4.0);
-    for (name, cycles) in [("電池2（合わせた）", &two), ("電池1（使っていない）", &one)] {
+    println!("\n4. 正解がないので、見せていない測定で確かめる（mV）");
+    println!("                                     PINNの答え   文献の D（4mol/L）   測定");
+    for (name, cycles) in [("電池2", &two), ("電池1（見せていない）", &one)] {
         let rest = |d: f64| rest_gap_v(cycles, shortage(d), FROM_S) * 1e3;
-        println!("   {name} 休止のずれ     {:>5.1}            {:>5.1}", rest(d), rest(paper));
+        println!("   {name} 休止のずれ           {:>5.1}         {:>5.1}", rest(d), rest(paper));
         let (a, measured) = discharge_drop_v(cycles, shortage(d));
         let (b, _) = discharge_drop_v(cycles, shortage(paper));
-        println!("   {name} 放電中の下がり {:>5.1}            {:>5.1}             {:.1}", a * 1e3, b * 1e3, measured * 1e3);
+        println!("   {name} 放電中の下がり幅     {:>5.1}         {:>5.1}              {:.1}", a * 1e3, b * 1e3, measured * 1e3);
     }
 
-    println!("\n4. 切り替えてから、落ち着くまでの残り（mV、電池2）。拡散なら2つは同じになる");
-    println!("   秒後      流し始め   止めたあと");
+    println!("\n5. 式そのものを疑う。切り替えてから、落ち着くまでの残り（mV、電池2の測定）");
+    println!("   秒後      流し始め   止めたあと     拡散が原因なら、2つは同じになる");
     for (t, starting, stopping) in mirror(&two) {
         println!("   {t:>5.0}     {:>5.0}      {:>5.0}", starting * 1e3, stopping * 1e3);
     }
     let acid = |d: f64| volt * (shortage(d)(ON_S + 10.0) - shortage(d)(ON_S + target.end_s)) * 1e3;
     println!("   10秒後から2時間後までに戻る電圧のうち、硫酸の分は、文献の D なら {:.1}mV", acid(paper));
 
-    println!("\n5. かかった時間（この計算機で1回）");
-    println!("   普通の合わせ方  マスで解く {solve_time:.1?} ＋ 探す {search_time:.1?}");
-    println!("   PINN           式を覚える {teach_time:.1?} ＋ 実測を見せる {learn_time:.1?}");
-
-    println!("\n6. 比重を直接測るなら（計算）。20分流して止め、10分後のセパレーターの真ん中のずれ");
+    println!("\n6. 正解を手に入れるには: 比重を直接測る（計算）。20分流して止め、10分後の間の真ん中のずれ");
     // 比重と残量の関係は、休止後の電圧から逆算した見かけの値
     let per_ah = (1.340 - 1.046) / VRLA_CAPACITY_AH;
     for current_a in [0.85, 5.0, 17.0] {
@@ -84,7 +85,7 @@ fn main() {
         let mut found: Vec<f64> = (0..200).map(|s| d_from_gravity(&table, paper, &test, per_ah, s)).collect();
         found.sort_by(f64::total_cmp);
         println!(
-            "   {current_a:>4}A  休止で当てた D {:.4}  文献の D {:.4}  文献の D を当て直すと {:.2}〜{:.2}倍（3回に2回）",
+            "   {current_a:>4}A  PINNの答えなら {:.4}  文献の D なら {:.4}  文献の D を当て直すと {:.2}〜{:.2}倍（3回に2回）",
             left(d), left(paper), found[33], found[166],
         );
     }
