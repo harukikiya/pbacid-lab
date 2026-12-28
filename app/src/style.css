@@ -81,6 +81,9 @@ header .pick button[aria-pressed="true"] { background: #fff; border-color: #fff;
 
 /* 図とつまみ。広い画面では左右に並べる */
 main { padding-block: 14px 48px; }
+/* 見方を切りかえると住所（#map など）が変わり、ブラウザはその場所まで画面を送る。
+   上のタブが隠れないよう、行き先を手前にずらす */
+main > section { scroll-margin-top: 100vh; }
 .cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 860px) {
   .cols { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
