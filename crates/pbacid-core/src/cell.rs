@@ -35,6 +35,22 @@
 //! 鉛蓄電池で典型的に1.1〜1.3）で実効容量を補正する。
 //! クランキングのような大電流短時間放電で効いてくる。
 
+/// 寒さでオーム抵抗が増える式。どれも25℃で1倍になる。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ColdLaw {
+    /// 1℃冷えるごとに、同じ割合で増える: `exp(傾き × (25 − T))`。かっこの中は傾き (1/℃)。
+    SameRate(f64),
+}
+
+impl ColdLaw {
+    /// 25℃のときの何倍か。
+    pub fn factor(self, temperature_c: f64) -> f64 {
+        match self {
+            ColdLaw::SameRate(slope) => (slope * (25.0 - temperature_c)).exp(),
+        }
+    }
+}
+
 /// バッテリーのパラメータ。既定値は車載12Vスターターバッテリーの典型オーダー。
 #[derive(Debug, Clone)]
 pub struct BatteryParams {
@@ -50,6 +66,8 @@ pub struct BatteryParams {
     pub specific_gravity_empty: f64,
     /// 基準内部抵抗 (Ω)（SOC=1、25℃でのバッテリー全体）。
     pub resistance_base_ohm: f64,
+    /// 寒さで内部抵抗が増える式。
+    pub cold: ColdLaw,
     /// 速い分極成分の抵抗 (Ω)（電荷移動など、秒オーダーで緩和）。
     pub polarization_fast_resistance_ohm: f64,
     /// 速い分極成分の時定数 (秒)。
@@ -78,6 +96,7 @@ impl BatteryParams {
             specific_gravity_full: 1.265,
             specific_gravity_empty: 1.100,
             resistance_base_ohm: 0.006,
+            cold: ColdLaw::SameRate(0.034), // 10℃下がるごとに約1.4倍
             polarization_fast_resistance_ohm: 0.002,
             polarization_fast_tau_s: 5.0,
             polarization_resistance_ohm: 0.004,
@@ -134,13 +153,11 @@ impl Battery {
 
     /// 内部抵抗 (Ω)。低SOC・低温で増える簡易モデル。
     ///
-    /// 温度依存は「25℃から10℃下がるごとに約1.4倍」のオーダーを
-    /// 指数関数で近似した。冬季クランキングで電圧降下が大きい理由の一つ。
+    /// 温度依存は [`ColdLaw`] で選ぶ。冬季クランキングで電圧降下が大きい理由の一つ。
     pub fn internal_resistance_ohm(&self) -> f64 {
         let p = &self.params;
         let soc_factor = 1.0 + 1.5 * (1.0 - self.soc).powi(2);
-        let temp_factor = (0.034 * (25.0 - p.temperature_c)).exp();
-        p.resistance_base_ohm * soc_factor * temp_factor
+        p.resistance_base_ohm * soc_factor * p.cold.factor(p.temperature_c)
     }
 
     /// Peukert補正後の実効容量 (Ah)（放電電流 `current_a` > 0 のとき）。

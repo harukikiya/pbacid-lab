@@ -53,7 +53,7 @@
 //! [`fit_temperature`]（気温の効き）→ [`sli_15ah_crank`]（係数の組）。
 
 use super::{fit_ocv, fit_ohmic, line, table};
-use crate::cell::{Battery, BatteryParams};
+use crate::cell::{Battery, BatteryParams, ColdLaw};
 
 /// パルス放電の表の本文。1行が、200Aを3秒流した1回分。
 pub const PULSES: &str = include_str!("../../data/cvut-15ah/pulses.csv");
@@ -319,31 +319,14 @@ const OHMIC_25C_OHM: f64 = 0.0079;
 /// - 「空」の比重は、残量35%までの直線を延ばした値。空の近くは測っていない。
 /// - Peukert指数を1.0にしたのは、200Aで出した8.8Ahに対し、充電で戻した量が9.2Ahだったから。
 ///   1.20なら残量は3倍の速さで減り、戻す量も3倍ほど要るはず。
-///
-/// ## 気温の傾きの入れ方
-///
-/// 本体の式は傾きが決まった数（0.034）なので、係数としては渡せない。ここでは本体を変えずに、
-/// **その気温で狙いの抵抗になるよう、土台の値のほうを逆算**する。だから、返ってきた組の
-/// 気温だけをあとから変えると、傾きは0.034に戻ってしまう。気温ごとに作り直すこと。
 pub fn sli_15ah_crank(temperature_c: f64) -> BatteryParams {
-    let wanted = OHMIC_25C_OHM * (TEMPERATURE_SLOPE_PER_C * (25.0 - temperature_c)).exp();
-    BatteryParams {
-        resistance_base_ohm: wanted / built_in_temperature_factor(temperature_c),
-        temperature_c,
-        ..sli_15ah_crank_with_built_in_temperature(temperature_c)
-    }
-}
-
-/// [`sli_15ah_crank`] と同じ抵抗と分極で、気温の効きだけ本体の式（0.034）を使う組。
-///
-/// 気温の式だけを取り出して比べるためのもの。25℃では [`sli_15ah_crank`] と同じになる。
-pub fn sli_15ah_crank_with_built_in_temperature(temperature_c: f64) -> BatteryParams {
     BatteryParams {
         capacity_ah: CAPACITY_AH,
         peukert_k: 1.0,
         specific_gravity_full: 1.331,
         specific_gravity_empty: 1.075,
         resistance_base_ohm: OHMIC_25C_OHM,
+        cold: ColdLaw::SameRate(TEMPERATURE_SLOPE_PER_C),
         polarization_fast_resistance_ohm: 0.0040,
         polarization_fast_tau_s: 0.19,
         polarization_resistance_ohm: 0.0108,
@@ -355,15 +338,11 @@ pub fn sli_15ah_crank_with_built_in_temperature(temperature_c: f64) -> BatteryPa
     }
 }
 
-/// 本体の式で、25℃から `temperature_c` へ変えたときに抵抗が何倍になるか。
+/// [`sli_15ah_crank`] と同じ抵抗と分極で、気温の効きだけ本体の式（0.034）を使う組。
 ///
-/// 0.034をここに書き写すと、本体が変わったときに気づけない。本体に計算させて割り算する。
-fn built_in_temperature_factor(temperature_c: f64) -> f64 {
-    let ohm = |t: f64| {
-        Battery::new(BatteryParams { temperature_c: t, ..BatteryParams::automotive_12v() })
-            .internal_resistance_ohm()
-    };
-    ohm(temperature_c) / ohm(25.0)
+/// 気温の式だけを取り出して比べるためのもの。25℃では [`sli_15ah_crank`] と同じになる。
+pub fn sli_15ah_crank_with_built_in_temperature(temperature_c: f64) -> BatteryParams {
+    BatteryParams { cold: BatteryParams::automotive_12v().cold, ..sli_15ah_crank(temperature_c) }
 }
 
 /// 満充電と空の比重を、25℃の休んだ後の電圧から求める。1回目は表面電荷が残るので外す。
@@ -474,16 +453,6 @@ mod tests {
     }
 
     #[test]
-    fn the_set_gives_the_wanted_resistance_at_each_temperature() {
-        // 土台を逆算した組を本体に入れると、狙った傾きの抵抗になる
-        for t in [25.0, 0.0, -15.0] {
-            let ohm = Battery::new(sli_15ah_crank(t)).internal_resistance_ohm();
-            let wanted = OHMIC_25C_OHM * (TEMPERATURE_SLOPE_PER_C * (25.0 - t)).exp();
-            assert!((ohm / wanted - 1.0).abs() < 1e-9, "{t}℃: {ohm}");
-        }
-    }
-
-    #[test]
     fn table_in_the_docs() {
         let mean = |f: &dyn Fn(&Pulse) -> f64, t: f64| {
             let p = near_full(t);
@@ -527,7 +496,7 @@ mod tests {
         };
         let measured = sag(-15.0) / sag(25.0);
         assert!((1.45..1.60).contains(&measured), "{measured}");
-        assert!(built_in_temperature_factor(-15.0) > 3.8);
+        assert!(BatteryParams::automotive_12v().cold.factor(-15.0) > 3.8);
     }
 
     #[test]

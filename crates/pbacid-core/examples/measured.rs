@@ -5,7 +5,7 @@
 //! 係数を合わせるのに使ったデータと、使っていないデータを分けて出す。当てになるのは
 //! 使っていないほうのずれ。合わせたデータに合うのは当たり前なので。
 
-use pbacid_core::cell::{Battery, BatteryParams};
+use pbacid_core::cell::{Battery, BatteryParams, ColdLaw};
 use pbacid_core::measured::crank::*;
 use pbacid_core::measured::*;
 
@@ -89,17 +89,14 @@ fn crank() {
     println!("\n参考: 既定の45Ahに150Aを3秒流し、気温の傾きだけを替える（残量90%）");
     println!("  気温   今の式（0.034）   測定から（{TEMPERATURE_SLOPE_PER_C}）");
     for t in [25.0, 0.0, -15.0] {
-        let now = BatteryParams { temperature_c: t, ..BatteryParams::automotive_12v() };
-        // 2つの組は、オーム抵抗の土台だけが違う。その比が、傾きの違いの分にあたる
-        let ratio = sli_15ah_crank(t).resistance_base_ohm
-            / sli_15ah_crank_with_built_in_temperature(t).resistance_base_ohm;
-        let after = |scale: f64| {
-            let resistance_base_ohm = now.resistance_base_ohm * scale;
-            let mut b = Battery::new(BatteryParams { resistance_base_ohm, ..now.clone() });
+        let volt = |cold: ColdLaw| {
+            let params = BatteryParams { cold, temperature_c: t, ..BatteryParams::automotive_12v() };
+            let mut b = Battery::new(params);
             b.step(150.0, 3.0);
             b.terminal_voltage_v(150.0)
         };
-        println!("  {t:>3.0}℃   {:>5.2}V            {:>5.2}V", after(1.0), after(ratio));
+        let now = volt(BatteryParams::automotive_12v().cold);
+        println!("  {t:>3.0}℃   {now:>5.2}V            {:>5.2}V", volt(ColdLaw::SameRate(TEMPERATURE_SLOPE_PER_C)));
     }
 }
 
