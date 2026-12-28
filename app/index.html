@@ -110,8 +110,14 @@
     </div>
   </section>
 
-  <!-- 見方2。動かすのは src/fleet/view.ts。目盛りの数字は、地図の範囲（MapRange）と合わせてある -->
+  <!-- 見方2。地図は2枚あり、上のボタンで切りかえる（main.ts の startMaps）。
+       何日目の朝: src/fleet/view.ts。何年目の冬: src/winters/view.ts。
+       目盛りの数字と地名は、地図の範囲（MapRange、places.rs の PLACES）と合わせてある -->
   <section id="map" hidden>
+    <div id="map-kind" class="pick" role="group" aria-label="地図を選ぶ">
+      <button data-value="days">何日目の朝まで</button><button data-value="years">何年目の冬まで</button>
+    </div>
+    <div id="map-days">
     <div class="cols">
       <div>
         <div class="chart">
@@ -119,7 +125,7 @@
           <div class="plot">
             <div class="ticks-y"><span>100%</span><span>80%</span><span>60%</span><span>40%</span><span>20%</span></div>
             <canvas id="fleet-canvas" aria-label="気温と最初の残量ごとの、始動できなくなる日の地図"></canvas>
-            <div id="fleet-labels"></div>
+            <div id="fleet-labels" class="levels"></div>
             <i id="pin"></i>
           </div>
           <div class="ticks-x"><span>−30</span><span>−20</span><span>−10</span><span>0</span><span>10</span><span>20</span><span>30</span><span>40℃</span></div>
@@ -169,10 +175,63 @@
       <p>線は「その日の朝までは始動できる」境目です。寒いほど、最初の残量が少ないほど早く切れます。乗る日を増やすと、境目より暖かい側は1年もつようになり、寒い側だけが取り残されます。</p>
       <h2>前提と省略</h2>
       <ul>
-        <li>気温は1年じゅう同じとしています。サルフェーションは入れていません。</li>
+        <li>気温は1年じゅう同じとしています。サルフェーションは入れていません（「何年目の冬まで」で入れます）。</li>
         <li>合否は負荷試験の合格電圧の表（DENSOの整備資料）で、試験の条件はここでの始動と違います。</li>
         <li>始動、放置、走行の式は「6つの現象」と同じです。</li>
       </ul>
+    </div>
+    </div>
+
+    <div id="map-years" hidden>
+      <div class="cols">
+        <div>
+          <div class="chart">
+            <p>片道の走行（分）</p>
+            <div class="plot">
+              <div class="ticks-y"><span>60</span><span>45</span><span>30</span><span>15</span><span>0</span></div>
+              <canvas id="winters-canvas" aria-label="場所と走行時間ごとの、何年目に始動できなくなるかの地図"></canvas>
+              <div id="winters-labels" class="levels"></div>
+              <i id="winters-pin" class="pin"></i>
+            </div>
+            <div class="ticks-x" id="winters-places"><span>旭川</span><span>札幌</span><span>仙台</span><span>東京</span><span>大阪</span><span>鹿児島</span><span>那覇</span></div>
+          </div>
+          <ul class="key"><li class="soon">1年目に切れる</li><li class="long">10年もつ</li><li class="dead">もう切れた</li></ul>
+          <p class="hint">「3年」の線より上なら、3年はもちます。さわると、その場所の1台に変わります。</p>
+          <div class="player">
+            <button id="winters-play">年を進める</button>
+            <label class="ctl"><span>いつの地図か <output id="winters-month-value"></output></span>
+              <input id="winters-month" type="range" min="0" max="120" step="1" value="0"></label>
+          </div>
+        </div>
+        <div class="panel">
+          <h3 id="winters-title"></h3>
+          <p id="winters-result" aria-live="polite"></p>
+          <div id="winters-chart"></div>
+          <p class="hint">線は、始動の電圧が合否の目安を何V上回るか。0Vを割ると始動できません。灰色は11月から3月です。</p>
+          <label class="ctl"><span>乗る日 <output id="winters-days-value"></output></span>
+            <input id="winters-days" type="range" min="0" max="7" step="1" value="5"></label>
+          <label class="ctl"><span>朝の冷えこみ <output id="winters-snap-value"></output></span>
+            <input id="winters-snap" type="range" min="0" max="15" step="1" value="0"></label>
+          <label class="ctl"><span>硬くなる時定数（仮定） <output id="winters-harden-value"></output></span>
+            <input id="winters-harden" type="range" min="30" max="180" step="10" value="90"></label>
+          <label class="ctl"><span>停めているあいだの暗電流 <output id="winters-dark-value"></output></span>
+            <input id="winters-dark" type="range" min="5" max="100" step="1" value="30"></label>
+          <label class="ctl"><span>始動の電流 <output id="winters-crank-value"></output></span>
+            <input id="winters-crank" type="range" min="80" max="300" step="5" value="150"></label>
+        </div>
+      </div>
+      <div class="text">
+        <h2>場所より、走る時間が効く</h2>
+        <p>片道25分、週5日の通勤なら、旭川でも那覇でも4年目に切れます。寒い所は冬の朝が厳しく、暑い所は夏に劣化が進むので、差が打ち消し合います。走る時間を2倍にすると、寿命は約2倍です。</p>
+        <h2>前提と省略</h2>
+        <ul>
+          <li><b>測定から:</b> 寒さで電圧が下がる大きさは実測に合わせた式、気温は<a href="https://www.data.jma.go.jp/stats/etrn/view/nml_sfc_ym.php?prec_no=44&amp;block_no=47662">気象庁の平年値</a>（1991〜2020年）です。週ごとの値と、場所のあいだの値は、直線でつないで作りました。</li>
+          <li><b>仮定:</b> 劣化は「戻りきらない硫酸鉛が、25℃なら90日で6割硬くなり、10℃上がると2倍速い」としました。4月に新品を載せ、朝の電池はその日の最低気温まで冷えるとしています。</li>
+          <li><b>桁の確かめ:</b> 7か所の平均は44か月。米国の業界団体の2010年の調査では、平均55か月でした（<a href="https://batteryuniversity.com/article/bu-806a-how-heat-and-loading-affect-battery-life">Battery University</a>）。この数字に合わせてはいません。</li>
+          <li><b>省略:</b> 格子の腐食や水の減りは入っていません。「10年もつ」は、サルフェーションでは切れない、という意味です。</li>
+        </ul>
+        <p class="hint">1点が1台で、つまみを動かすたびに10年ぶんを計算し直しています（<span id="winters-ms">–</span>）。</p>
+      </div>
     </div>
   </section>
 

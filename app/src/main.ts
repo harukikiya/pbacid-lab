@@ -3,7 +3,8 @@
 //   core.ts          Rustの計算（WASM）を呼ぶ
 //   gpu.ts           WebGPUの準備
 //   volume/view.ts   見方1: 電池の中をのぞく
-//   fleet/view.ts    見方2: 始動できる境目の地図
+//   fleet/view.ts    見方2: 始動できる境目の地図（何日目の朝）
+//   winters/view.ts  見方2のもう1枚: 季節と劣化を入れた地図（何年目の冬）
 //   estimate/view.ts 見方3: 残量を当てる
 //
 // 流れは start を上から読めばよい。
@@ -17,6 +18,7 @@ import { startFleetView } from "./fleet/view";
 import { openGpu } from "./gpu";
 import { $, choice } from "./ui";
 import { startVolumeView } from "./volume/view";
+import { startWintersView } from "./winters/view";
 
 /** 見方が持つ関数。frame は毎コマ、recolor は表示モードが変わったときに呼ぶ。 */
 type View = { frame(now: number): void; recolor(): void };
@@ -58,12 +60,31 @@ function watchTheme(views: View[]) {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", recolor);
 }
 
+/** 見方2の2枚の地図。上のボタンで切りかえ、見えているほうだけを動かす。 */
+async function startMaps(device: GPUDevice | null): Promise<View> {
+  const maps: Record<string, View> = {
+    days: await startFleetView(await Core.create(), device),
+    years: await startWintersView(await Core.create(), device),
+  };
+  let shown = "days";
+  const open = (name: string) => {
+    shown = name;
+    for (const id of Object.keys(maps)) $(`map-${id}`).hidden = id !== name;
+  };
+  choice("map-kind", open)(shown);
+  open(shown);
+  return {
+    frame: (now) => maps[shown].frame(now),
+    recolor: () => Object.values(maps).forEach((m) => m.recolor()),
+  };
+}
+
 async function start() {
   const device = await prepareGpu();
   // 3つの見方の計算が同じメモリを取り合わないよう、計算係は1人ずつ
   const views: Record<string, View> = {
     inside: await startVolumeView(await Core.create(), device),
-    map: await startFleetView(await Core.create(), device),
+    map: await startMaps(device),
     estimate: await startEstimateView(await Core.create(), device),
   };
   watchTheme(Object.values(views));

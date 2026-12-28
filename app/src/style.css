@@ -131,7 +131,8 @@ summary { padding: 12px 0; min-height: 44px; cursor: pointer; }
 .ticks-y { position: absolute; top: -8px; bottom: -8px; right: 100%; margin-right: 6px; display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
 .plot canvas { touch-action: pan-y; cursor: crosshair; border-radius: 4px; }
 .ticks-x { display: flex; justify-content: space-between; margin-top: 6px; }
-#fleet-labels span { position: absolute; right: 2%; transform: translateY(50%); padding: 1px 6px; border-radius: 6px; background: var(--card); color: var(--fg); pointer-events: none; }
+/* 等高線の数字 */
+.levels span { position: absolute; right: 2%; transform: translateY(50%); padding: 1px 6px; border-radius: 6px; background: var(--card); color: var(--fg); pointer-events: none; }
 #pin { position: absolute; width: 18px; height: 18px; transform: translate(-50%, 50%); border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #14161a; pointer-events: none; }
 .key { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; }
 .key li::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; border-radius: 3px; border: 1px solid var(--edge); vertical-align: -2px; }
@@ -140,12 +141,16 @@ summary { padding: 12px 0; min-height: 44px; cursor: pointer; }
 .key .long::before { background: var(--long); }
 .player { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: end; }
 .player button { width: 116px; }
-#one-title { margin-bottom: 0; }
-#one-result { font-weight: 600; }
-#one-chart svg { display: block; width: 100%; height: auto; }
-#one-chart text { font: 13px system-ui, sans-serif; fill: var(--muted); }
-#one-chart .volt { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
-#one-chart .pass { fill: none; stroke: var(--dead); stroke-width: 2; stroke-dasharray: 5 4; }
+#map-kind { margin-bottom: 12px; }
+/* 選んだ1台のグラフ。one は「何日目の朝」、winters は「何年目の冬」 */
+#one-title, #winters-title { margin-bottom: 0; }
+#one-result, #winters-result { font-weight: 600; }
+:is(#one-chart, #winters-chart) svg { display: block; width: 100%; height: auto; }
+:is(#one-chart, #winters-chart) text { font: 13px system-ui, sans-serif; fill: var(--muted); }
+:is(#one-chart, #winters-chart) .volt { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+:is(#one-chart, #winters-chart) .pass { fill: none; stroke: var(--dead); stroke-width: 2; stroke-dasharray: 5 4; }
+#winters-chart .winter { fill: var(--edge); opacity: .4; }
+#winters-chart .end { fill: var(--dead); }
 
 /* 残量を当てる。4枚の地図を2×2に並べ、左に縦軸、下に横軸の名前を置く */
 #race-usage { margin-bottom: 10px; }
