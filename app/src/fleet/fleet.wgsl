@@ -24,27 +24,27 @@
 //   var<storage, read>        読むだけの大きな配列
 //   var<storage, read_write>  書きこめる大きな配列
 
-struct Common { // fleet.rs の Common。小数7つ（28バイト）
+struct Common { // fleet.rs の Common。小数6つ（24バイト）
   ocv_empty_v: f32,
   ocv_span_v: f32,
   polarization_v: f32,
-  exhaustion_v: f32,
   crank_loss: f32,
   drive_h: f32,
   days_per_week: f32,
-  // ここから下は地図の範囲。engine.ts が後ろに足す（小数2つと整数2つで、合計44バイト）
+  // ここから下は地図の範囲。engine.ts が後ろに足す（小数2つと整数2つで、合計40バイト）
   low_soc: f32,
   high_soc: f32,
   size: u32,
   days: u32,
 }
 
-struct Climate { // fleet.rs の Climate。気温ごとに1つ（小数5つで20バイト）
+struct Climate { // fleet.rs の Climate。気温ごとに1つ（小数6つで24バイト）
   drop_full_v: f32,
   drop_low_v: f32,
   pass_v: f32,
   kept: f32,
   loss_per_h: f32,
+  exhaustion_v: f32,
 }
 
 @group(0) @binding(0) var<uniform> c: Common;
@@ -66,7 +66,7 @@ fn crank_v(w: Climate, soc: f32) -> f32 {
   return c.ocv_empty_v + c.ocv_span_v * s
     - (w.drop_full_v + w.drop_low_v * used * used)
     - c.polarization_v
-    - c.exhaustion_v * used / max(s, 1e-3);
+    - w.exhaustion_v * used / max(s, 1e-3);
 }
 
 // hours 時間停める。暗電流と自己放電で減る

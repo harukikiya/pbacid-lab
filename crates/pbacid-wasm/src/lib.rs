@@ -188,13 +188,13 @@ pub extern "C" fn fleet_habit(dark_a: f64, crank_a: f64, drive_min: f64, days_pe
     });
 }
 
-/// 全部で共通の値7つ（`Common` の並び順）の番地。
+/// 全部で共通の値6つ（`Common` の並び順）の番地。
 #[no_mangle]
 pub extern "C" fn fleet_common() -> *const f32 {
     with_fleet(|f| (&raw const f.common).cast())
 }
 
-/// 気温ごとの値の番地。1列につき5つずつ（`Climate` の並び順）。
+/// 気温ごとの値の番地。1列につき6つずつ（`Climate` の並び順）。
 #[no_mangle]
 pub extern "C" fn fleet_climates() -> *const f32 { with_fleet(|f| f.climates.as_ptr().cast()) }
 

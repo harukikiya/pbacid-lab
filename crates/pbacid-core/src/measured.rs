@@ -28,16 +28,15 @@
 //! 4割近く減った。残りは別の原因（下の節）と思われる。表の値はテスト
 //! `bent_polarization_helps_on_everything_unused` で確かめている。
 //!
-//! ## 今の式で足りないところ
+//! ## まだ足りないところ
 //!
-//! 係数を動かしても残るずれは、式の形から来ている。
+//! 係数を動かしても残るずれは、式の形から来ている。寒さの効きすぎと、分極が電流に比例する
+//! ことは直した（[`crank`] と上の節）。
 //!
 //! - オーム抵抗が残量の2乗で増える。残量50%で1.38倍になるが、実測は2種とも1.1倍以下で、
 //!   増えるのは空に近づいてから（`data/` の `ohmic_mohm` と `r_s_mohm`）。
 //! - OCVが直線。実測は少しS字で、空の手前で急に落ちる。直線とのずれは最大0.12V。
 //! - Peukertの補正が残量そのものを余計に減らす。0.5〜3Aでは、そのような減り方は見えない。
-//! - 寒さでオーム抵抗が増えすぎる。25℃から−15℃で3.9倍になるが、始動用15Ahでは1.6倍ほど
-//!   だった。詳しくは [`crank`]。
 //!
 //! ## このデータから決まらない係数
 //!
@@ -187,12 +186,16 @@ pub fn initial_soc_from_start(params: &BatteryParams, samples: &[Sample], until_
         .unwrap()
 }
 
-/// 既定値を、容量が `capacity_ah` の電池に換算したもの。合わせる前の比べる相手。
+/// 直す前の既定値を、容量が `capacity_ah` の電池に換算したもの。比べる相手。
+pub fn automotive_scaled_to(capacity_ah: f64) -> BatteryParams {
+    scaled_to(BatteryParams::automotive_12v_before(), capacity_ah)
+}
+
+/// 係数の組 `p` を、容量が `capacity_ah` の電池に換算したもの。
 ///
 /// 容量が半分なら極板の面積も半分、抵抗は2倍、と考えた目安。同じ容量でも、始動用は
 /// 極板を薄く多くして抵抗を下げるので、つくりの違う電池では当てはまらない。
-pub fn automotive_scaled_to(capacity_ah: f64) -> BatteryParams {
-    let p = BatteryParams::automotive_12v();
+pub fn scaled_to(p: BatteryParams, capacity_ah: f64) -> BatteryParams {
     let k = p.capacity_ah / capacity_ah;
     BatteryParams {
         capacity_ah,

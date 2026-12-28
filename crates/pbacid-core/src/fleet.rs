@@ -55,7 +55,7 @@
 
 use crate::patterns::parked::self_discharge_per_day;
 use crate::patterns::short_trips::shortfall_kept;
-use crate::patterns::{battery_at, cold_crank::CRANK_S, crank_pass_v, EXHAUSTION_OHM};
+use crate::patterns::{battery_at, cold_crank::CRANK_S, crank_pass_v, exhaustion_drop_v};
 
 /// 計算する日数。
 pub const DAYS: u32 = 365;
@@ -80,7 +80,7 @@ pub struct Habit {
 ///
 /// `repr(C)` で、書いた順のとおりにメモリへ並べる。この並びのままGPUへ送り、
 /// `fleet.wgsl` の `Climate` として読むので、項目を足すときや並べかえるときは両方を直す。
-/// 1つは4バイトの小数が5つで20バイト。
+/// 1つは4バイトの小数が6つで24バイト。
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct Climate {
@@ -96,13 +96,15 @@ pub struct Climate {
     pub kept: f32,
     /// 停めている1時間に減る残量（0〜1の割合）。暗電流と自己放電の合計。
     pub loss_per_h: f32,
+    /// 使うほど下がる分の強さ (V)。`(1 − 残量) / 残量` を掛けて使う。寒いほど大きい。
+    pub exhaustion_v: f32,
 }
 
 /// すべての電池で共通の値。
 ///
-/// GPUには、この7つの後ろに地図の範囲を足して送る（`app/src/fleet/engine.ts`）。
-/// 本来は整数の `days_per_week` も小数にしてあるので、7つをまとめて
-/// 「小数が7つ並んだ配列」として扱える。
+/// GPUには、この6つの後ろに地図の範囲を足して送る（`app/src/fleet/engine.ts`）。
+/// 本来は整数の `days_per_week` も小数にしてあるので、6つをまとめて
+/// 「小数が6つ並んだ配列」として扱える。
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct Common {
@@ -112,8 +114,6 @@ pub struct Common {
     pub ocv_span_v: f32,
     /// 始動の終わりの分極 (V)。電流を流したことで電極の表面にたまる、電圧の落ち込み。
     pub polarization_v: f32,
-    /// 残量が尽きる直前の落ち込みの強さ (V)。`(1 − 残量) / 残量` を掛けて使う。
-    pub exhaustion_v: f32,
     /// 始動1回で減る残量（0〜1の割合）。150Aを3秒なら約0.0064。
     pub crank_loss: f32,
     /// 片道の走行時間 (時間)。
@@ -136,7 +136,6 @@ impl Common {
             ocv_empty_v: ocv(0.0) as f32,
             ocv_span_v: (ocv(1.0) - ocv(0.0)) as f32,
             polarization_v: b.polarization_v() as f32,
-            exhaustion_v: (EXHAUSTION_OHM * habit.crank_a) as f32,
             crank_loss: (1.0 - b.soc()) as f32,
             drive_h: (habit.drive_min / 60.0) as f32,
             days_per_week: habit.days_per_week as f32,
@@ -159,6 +158,8 @@ impl Climate {
             pass_v: crank_pass_v(temperature_c) as f32,
             kept: shortfall_kept(temperature_c, habit.drive_min) as f32,
             loss_per_h: (loss_per_day / 24.0) as f32,
+            // 残量が半分のとき (1 − 残量)/残量 は1なので、そのときの値がちょうど係数になる
+            exhaustion_v: exhaustion_drop_v(habit.crank_a, 0.5, temperature_c) as f32,
         }
     }
 }
@@ -179,7 +180,7 @@ pub fn crank_v(c: &Common, w: &Climate, soc: f32) -> f32 {
     c.ocv_empty_v + c.ocv_span_v * s
         - (w.drop_full_v + w.drop_low_v * used * used)
         - c.polarization_v
-        - c.exhaustion_v * used / s.max(1e-3)
+        - w.exhaustion_v * used / s.max(1e-3)
 }
 
 /// 朝から次の朝まで進めたあとの残量。

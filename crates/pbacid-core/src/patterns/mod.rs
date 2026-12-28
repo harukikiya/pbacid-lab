@@ -8,8 +8,9 @@
 //!
 //! 本体の式と係数はそのまま使い、足りないものだけを足している。
 //!
-//! - [`exhaustion_drop_v`] は、残量が尽きる直前の電圧の落ち込み。Shepherdの式の
-//!   `K·I·(1−s)/s` の形を借りた。係数は本体の分極抵抗と同じ桁に置いた仮定。
+//! - [`exhaustion_drop_v`] は、使うほど電圧が下がり、残量が尽きる直前に急に落ち込む分。
+//!   Shepherdの式の `K·I·(1−s)/s` の形を借りた。係数は本体の分極抵抗と同じ桁に置いた仮定。
+//!   寒いと硫酸の抵抗率の2乗で増える（[`used_up_drop_v`]）。
 //! - [`crank_pass_v`] は、始動の合否の目安。DENSOの整備資料にある負荷試験の表。
 //!   試験は「CCAの半分の電流を15秒」なので、ここでの150A×3秒とは条件が違う。
 
@@ -23,20 +24,21 @@ pub mod stratification;
 pub mod sulfation;
 pub mod weak_cell;
 
-/// 残量が尽きる直前の落ち込みの係数 (Ω、バッテリー全体)。仮定値。
+/// 残量が尽きる直前の落ち込みの係数 (Ω、バッテリー全体、25℃)。仮定値。
+///
+/// 始動用15Ahの測定では3.4mΩ（[`crate::measured::crank::USED_UP_OHM`]）。容量に反比例する
+/// として45Ahに直すと1.1mΩなので、ここの2mΩは厳しめ（早く落ち込む側）にあたる。
 pub const EXHAUSTION_OHM: f64 = 0.002;
 
 /// 残量が尽きる直前の電圧の落ち込み (V)。放電中だけ効く。
 ///
 /// `s` が1のとき0で、0に近づくほど急に大きくなる。本体のOCVはSOC=0でも
 /// 約11.7Vあるため、この項がないと空の電池でも始動できることになってしまう。
-pub fn exhaustion_drop_v(current_a: f64, soc: f64) -> f64 {
-    if current_a <= 0.0 { return 0.0; }
-    let s = soc.clamp(1e-3, 1.0);
-    EXHAUSTION_OHM * current_a * (1.0 - s) / s
+pub fn exhaustion_drop_v(current_a: f64, soc: f64, temperature_c: f64) -> f64 {
+    used_up_drop_v(EXHAUSTION_OHM, current_a, soc, temperature_c)
 }
 
-/// 使うほど下がる分 (V)。[`exhaustion_drop_v`] に、係数と寒さの効きを足した形。
+/// 使うほど下がる分 (V)。係数を選べる形で、[`exhaustion_drop_v`] の中身。
 ///
 /// ```text
 /// 係数 × I × (ρ(T)/ρ(25℃))² × 使った量／残り
@@ -84,12 +86,14 @@ mod tests {
     fn exhaustion_drop_grows_as_soc_falls() {
         let mut prev = -1.0;
         for i in (1..=10).rev() {
-            let v = exhaustion_drop_v(10.0, i as f64 / 10.0);
+            let v = exhaustion_drop_v(10.0, i as f64 / 10.0, 25.0);
             assert!(v > prev);
             prev = v;
         }
-        assert_eq!(exhaustion_drop_v(10.0, 1.0), 0.0);
-        assert_eq!(exhaustion_drop_v(-10.0, 0.1), 0.0, "充電中は効かない");
+        assert_eq!(exhaustion_drop_v(10.0, 1.0, 25.0), 0.0);
+        assert_eq!(exhaustion_drop_v(-10.0, 0.1, 25.0), 0.0, "充電中は効かない");
+        // 寒いほど、同じ残量でも落ち込みが大きい
+        assert!(exhaustion_drop_v(10.0, 0.5, -15.0) > 5.0 * exhaustion_drop_v(10.0, 0.5, 25.0));
     }
 
     #[test]

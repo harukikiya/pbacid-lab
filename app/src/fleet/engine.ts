@@ -40,9 +40,9 @@ export class FleetGpu {
     private readonly pipeline: GPUComputePipeline,
   ) {
     // 引数の前の private readonly は、同じ名前の項目を作って代入するところまでを兼ねる書き方。
-    // 数はどれも「4バイトの値がいくつか」。Common は 小数7 + 小数2 + 整数2 = 11
-    this.common = uniform(device, 11);
-    this.climates = storage(device, map.size * 5);
+    // 数はどれも「4バイトの値がいくつか」。Common は 小数6 + 小数2 + 整数2 = 10
+    this.common = uniform(device, 10);
+    this.climates = storage(device, map.size * 6);
     this.failDay = storage(device, map.size ** 2);
     // .wgsl の @binding(0)、(1)、(2) の順に並べ、並び順をそのまま番号に使う
     const buffers = [this.common, this.climates, this.failDay];
@@ -55,19 +55,19 @@ export class FleetGpu {
   /**
    * いまの使い方（core.setHabit）で全部の電池を計算し、終わるまで待つ。
    *
-   * 送るのは設定値と、気温ごとの係数だけ（512×512台でも約10KB）。結果の日数はGPUに置いたまま、
+   * 送るのは設定値と、気温ごとの係数だけ（512×512台でも約12KB）。結果の日数はGPUに置いたまま、
    * 描画がじかに読む。CPUとGPUのあいだの引っ越しは遅いので、量を減らすのが速さのこつ。
    */
   async run(core: Core) {
     const { size, lowSoc, highSoc } = this.map;
-    // 小数と整数がまざった構造体は、同じ44バイトに2つの窓を開けて書く。
-    //   0〜35バイト   小数9つ: Rustの Common の7つ、low_soc、high_soc
-    //   36〜43バイト  整数2つ: size、days
+    // 小数と整数がまざった構造体は、同じ40バイトに2つの窓を開けて書く。
+    //   0〜31バイト   小数8つ: Rustの Common の6つ、low_soc、high_soc
+    //   32〜39バイト  整数2つ: size、days
     // 小数として書いた512と、整数として書いた512は、ビットの並びが違う。
     // .wgsl で u32 と宣言した所には、かならず整数の窓から書く
-    const common = new ArrayBuffer(44);
-    new Float32Array(common, 0, 9).set([...core.fleetCommon(), lowSoc, highSoc]);
-    new Uint32Array(common, 36, 2).set([size, DAYS]);
+    const common = new ArrayBuffer(40);
+    new Float32Array(common, 0, 8).set([...core.fleetCommon(), lowSoc, highSoc]);
+    new Uint32Array(common, 32, 2).set([size, DAYS]);
     // writeBuffer は、呼んだ時点の中身を写し取ってから送る。だからWASMのメモリを
     // のぞく窓（fleetClimates）を渡しても、後で書きかわる心配はない
     this.device.queue.writeBuffer(this.common, 0, common);

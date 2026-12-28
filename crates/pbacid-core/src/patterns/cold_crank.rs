@@ -1,7 +1,8 @@
 //! 寒い朝の始動: 同じ電池でも、冷えると電圧がどこまで落ちるか。
 //!
 //! 使うのは本体の式そのまま。低温で内部抵抗が増えるので、同じ電流でも
-//! `I·R` が大きくなる。エンジン側が重くなって電流が増える効果は、
+//! `I·R` が大きくなる。減っている電池ほど、寒さの分も大きく出る（[`exhaustion_drop_v`]）。
+//! エンジン側が重くなって電流が増える効果は、
 //! 電流を自分で動かして確かめる。
 //!
 //! 省略: 始動の瞬間の突入電流、回転にともなう脈動、放電による発熱。
@@ -48,8 +49,8 @@ impl ColdCrank {
                 let on = i > 0 && i <= steps(CRANK_S);
                 let current = if on { self.current_a } else { 0.0 };
                 if i > 0 { b.step(current, DT_S); }
-                let voltage_v =
-                    b.terminal_voltage_v(current) - exhaustion_drop_v(current, b.soc());
+                let voltage_v = b.terminal_voltage_v(current)
+                    - exhaustion_drop_v(current, b.soc(), self.temperature_c);
                 CrankPoint { t_s, voltage_v }
             })
             .collect()
@@ -59,7 +60,8 @@ impl ColdCrank {
     pub fn min_voltage_v(&self) -> f64 {
         let mut b = battery_at(self.soc, self.temperature_c);
         b.step(self.current_a, CRANK_S);
-        b.terminal_voltage_v(self.current_a) - exhaustion_drop_v(self.current_a, b.soc())
+        b.terminal_voltage_v(self.current_a)
+            - exhaustion_drop_v(self.current_a, b.soc(), self.temperature_c)
     }
 
     /// 負荷試験の合格電圧を下回らずに始動できるか。

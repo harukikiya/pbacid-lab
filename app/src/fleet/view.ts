@@ -89,8 +89,8 @@ export async function startFleetView(core: Core, device: GPUDevice | null) {
     const day = core.failDay(x, y);
     const temperature = map.coldC + (map.hotC - map.coldC) * (x / (map.size - 1));
     const soc = map.lowSoc + (map.highSoc - map.lowSoc) * (y / (map.size - 1));
-    // 気温ごとの値は1列に5つ。合否の目安は3番目（Rustの Climate の pass_v）
-    const pass = core.fleetClimates()[x * 5 + 2];
+    // 気温ごとの値は1列に6つ。合否の目安は3番目（Rustの Climate の pass_v）
+    const pass = core.fleetClimates()[x * 6 + 2];
     $("pin").style.left = `${picked.x * 100}%`;
     $("pin").style.bottom = `${picked.y * 100}%`;
     $("one-title").textContent = `${minus(Math.round(temperature))}℃、最初の残量${Math.round(soc * 100)}%の1台`;

@@ -108,7 +108,17 @@ pub struct BatteryParams {
 
 impl BatteryParams {
     /// 車載12Vスターターバッテリー（45Ah級）の典型パラメータ。
+    ///
+    /// 大きさは典型的な値で、測ったものではない。寒さで増える形だけは、始動用15Ahの測定で
+    /// 決めた「液が受け持つ割合」（[`crate::measured::crank::ACID_SHARE`]）を借りている。
     pub fn automotive_12v() -> Self {
+        Self { cold: ColdLaw::AcidShare(0.43), ..Self::automotive_12v_before() }
+    }
+
+    /// 2026年12月に式を直す前の既定値。直した効果を比べるためだけに残してある。
+    ///
+    /// 寒さでは「10℃下がるごとに約1.4倍」、分極は「電流×抵抗」。
+    pub fn automotive_12v_before() -> Self {
         Self {
             cells: 6,
             capacity_ah: 45.0,
@@ -116,7 +126,7 @@ impl BatteryParams {
             specific_gravity_full: 1.265,
             specific_gravity_empty: 1.100,
             resistance_base_ohm: 0.006,
-            cold: ColdLaw::SameRate(0.034), // 10℃下がるごとに約1.4倍
+            cold: ColdLaw::SameRate(0.034),
             polarization_knee_a: f64::INFINITY,
             polarization_fast_resistance_ohm: 0.002,
             polarization_fast_tau_s: 5.0,
@@ -330,7 +340,9 @@ mod tests {
         let mut b = bat();
         let r25 = b.internal_resistance_ohm();
         b.set_temperature_c(-10.0);
-        assert!(b.internal_resistance_ohm() > r25 * 2.0);
+        // 直す前の式では3.3倍だった。測定に合わせた式では1.5倍ほど（crank.rs）
+        let times = b.internal_resistance_ohm() / r25;
+        assert!((1.4..1.6).contains(&times), "{times}");
     }
 
     #[test]

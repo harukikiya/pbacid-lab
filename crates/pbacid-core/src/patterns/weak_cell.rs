@@ -62,7 +62,7 @@ fn cell_voltage(soc: f64, current_a: f64) -> f64 {
         p.polarization_fast_resistance_ohm + p.polarization_resistance_ohm,
     );
     let b = Battery::new(p);
-    let pack = b.terminal_voltage_v(current_a) - polarization - exhaustion_drop_v(current_a, soc);
+    let pack = b.terminal_voltage_v(current_a) - polarization - exhaustion_drop_v(current_a, soc, 25.0);
     (pack / CELLS as f64).max(0.0)
 }
 

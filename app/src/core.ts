@@ -171,11 +171,11 @@ export class Core {
     this.rust.fleet_habit(h.darkA, h.crankA, h.driveMin, h.daysPerWeek);
   }
 
-  /** すべての電池で共通の値。Rustの `Common` の7つ。 */
-  fleetCommon = () => this.floats(this.rust.fleet_common(), 7);
+  /** すべての電池で共通の値。Rustの `Common` の6つ。 */
+  fleetCommon = () => this.floats(this.rust.fleet_common(), 6);
 
-  /** 気温ごとの値。Rustの `Climate` の5つが、地図の列の数だけ並ぶ。 */
-  fleetClimates = () => this.floats(this.rust.fleet_climates(), this.mapSize * 5);
+  /** 気温ごとの値。Rustの `Climate` の6つが、地図の列の数だけ並ぶ。 */
+  fleetClimates = () => this.floats(this.rust.fleet_climates(), this.mapSize * 6);
 
   /** CPUで全部の電池を計算し、「何日目に始動できなくなるか」を返す。 */
   runFleet() {
