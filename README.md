@@ -26,6 +26,8 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/patterns/       現象を1つに絞った計算（6つ、patterns.html の参照実装）
   src/volume.rs       立体の電解液（app の見方1の参照実装）
   src/fleet.rs        電池の大群（app の見方2の参照実装）
+  src/measured.rs     公開データに合わせた係数の組と、実測とのずれ
+  data/               公開データの抜き書き（出典とライセンスは data/README.md）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
   examples/           CLIデモ（クランキング→OCV収束）
@@ -45,6 +47,7 @@ docs/principles.md    原理ドキュメント
 cargo test                       # ユニットテスト＋doctest
 cargo run --example cranking_ocv # CLIデモ
 cargo run --example patterns     # CLIデモ（6つの現象の要点）
+cargo run --example measured     # CLIデモ（実測とのずれと、合わせた係数）
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
 
@@ -68,14 +71,17 @@ rustup target add wasm32-unknown-unknown
    順がやさしい。Rustを1つ写したら、JSの同じ名前の節を写して数字を見比べる
 7. `app/` — 計算（Rust）、GPU（WGSL）、画面（TypeScript）を別のファイルに分けた版。
    `app/README.md` の順に読む
-8. 発展課題（下記TODO）から1つ選んで実装する
+8. `crates/pbacid-core/src/measured.rs` — 実測データから係数を求める。`cell.rs` の
+   「二段の回復」を、逆向きにたどって抵抗と時定数を出す
+9. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
 
 ### 前提（事実）
 
 - 対象は車載12V系（6セル）。電圧表示は12V系基本、セル単体値併記。
-- 教育用モデル。係数は典型オーダーで実測値ではない。拡散は無次元スケーリング。
+- 教育用モデル。既定の係数は典型オーダーで実測値ではない。拡散は無次元スケーリング。
+- 実測に合わせた係数は `measured.rs` に別の組として置く。既定値とは混ぜない。
 - Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
 - `web/` は単一HTML・外部依存なし。`app/` は役割ごとにファイルを分け、Viteでまとめる。
   動くときに読み込む外部のコードはどちらにもない（`app/` の依存は開発用だけ）。
@@ -98,7 +104,10 @@ rustup target add wasm32-unknown-unknown
    Web側から呼ぶ（wasm-bindgen導入は要否を検討してから）。原型ではJSに同じ式を置いた。
 2. 拡散グリッドの勾配指標と緩和時定数τの連動（`set_relaxation_tau_s` は用意済み）。
 3. WebGPU側で成層化もコンピュート化（現状は拡散のみGPU、成層化はJS）。
-4. 実測データとの比較（OCV-SOC曲線、クランキング電圧波形）。出典を明記すること。
+4. 実測データとの比較: `measured.rs` に、密閉型17Ahの放電と休止、車載AGM 92Ahの抵抗の表を
+   入れた。残りは、始動の電圧波形と気温の効き（候補は
+   [始動用15Ahに200Aを3秒流した公開データ](https://doi.org/10.5281/zenodo.17459188)、CC BY 4.0）と、
+   電流が増えるほど伸びが鈍る分極の式。
 5. サルフェーションと容量劣化: `patterns/sulfation.rs` に簡易モデルを入れた。
    残りは、硬くなる時定数を実測に合わせること、放置と走行の計算に組み込むこと。
 6. セル間ばらつき: `patterns/weak_cell.rs` に放電側を入れた。
