@@ -1,36 +1,41 @@
 // 等高線の数字と、選んだ1台のグラフ。文字は絵に描かず、HTMLとSVGで重ねる。
 // GPUで文字を描くのは手間がかかるうえ、HTMLなら拡大してもぼやけず、色も表示モードに合う。
 
-import type { Core, Morning } from "../core";
+import type { Morning } from "../core";
 import { DAYS } from "./engine";
 
-/** 等高線を引く日数。draw.wgsl の LEVELS と同じ。 */
-const LEVELS = [1, 10, 20, 30, 60, 180, 365];
+/** 等高線を引く日数と、線に付ける文字。日数は draw.wgsl の levels と同じ。 */
+export const LEVELS: [number, string][] = [
+  [1, "今日まで"], [10, "10日"], [20, "20日"], [30, "30日"], [60, "60日"], [180, "180日"], [DAYS, "1年"],
+];
 
 /**
  * 等高線の数字を、右よりの1列に沿って置く。
  *
  * 線の場所はGPUの中にしかないが、知りたいのは1列の7か所だけ。GPUから全部を読み戻さず、
- * その場所の電池だけをRustで計算し直して探す。
+ * その場所の電池だけをRustで計算し直して探す。`failDay` は、1台の日数を返す関数。
  */
-export function placeLabels(box: HTMLElement, core: Core, size: number) {
+export function placeLabels(
+  box: HTMLElement, size: number, levels: [number, string][],
+  failDay: (x: number, y: number) => number,
+) {
   const x = Math.round(size * 0.86);
   let last = Infinity;
   // 上から順に置き、近すぎる数字は飛ばす。線が重なる所では、長くもつほうの数字が残る
-  box.replaceChildren(...LEVELS.toReversed().flatMap((level) => {
-    // 残量が多いほど長くもつので、二分探索で線の高さが分かる。
+  box.replaceChildren(...levels.toReversed().flatMap(([level, name]) => {
+    // 上へ行くほど長くもつので、二分探索で線の高さが分かる。
     // 512段でも、調べるのは10台ほどで済む。終わったとき lo は、level 日以上もつ最初の段
     let [lo, hi] = [0, size];
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (core.failDay(x, mid) >= level) hi = mid;
+      if (failDay(x, mid) >= level) hi = mid;
       else lo = mid + 1;
     }
     const height = (lo / size) * 100;
     if (lo >= size || last - height < 6) return []; // 線がない、または前の数字と近すぎる
     last = height;
     const label = document.createElement("span");
-    label.textContent = level === 1 ? "今日まで" : level === DAYS ? "1年" : `${level}日`;
+    label.textContent = name;
     label.style.bottom = `${height}%`;
     return [label];
   }));

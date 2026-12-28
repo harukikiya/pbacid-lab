@@ -5,12 +5,12 @@
 //
 //   つまみ → habit を書きかえる → recalculate → 結果はGPUに置いたまま → 次のコマで描く
 
-import { cssColor } from "../colors";
 import type { Core, Habit, MapRange } from "../core";
 import { $, choice, fitCanvas, slider } from "../ui";
 import { DAYS, FleetGpu } from "./engine";
-import { historyChart, placeLabels } from "./labels";
-import { drawMap, FleetRenderer, type MapColors } from "./renderer";
+import drawCode from "./draw.wgsl?raw";
+import { historyChart, LEVELS, placeLabels } from "./labels";
+import { drawMap, FleetRenderer, readMapColors } from "./renderer";
 
 /** ボタンごとの使い方。電流は変えず、走行の分だけを変える。 */
 const PRESETS: Record<string, Partial<Habit>> = {
@@ -25,12 +25,12 @@ export async function startFleetView(core: Core, device: GPUDevice | null) {
   // GPUなら512×512＝約26万台、CPUだけなら256×256＝約7万台から始める
   const map: MapRange = { size: device ? 512 : 256, coldC: -30, hotC: 40, lowSoc: 0.2, highSoc: 1 };
   const habit: Habit = { darkA: 0.03, crankA: 150, driveMin: 0, daysPerWeek: 0 };
-  const renderer = device && await FleetRenderer.create(device, canvas);
+  const renderer = device && await FleetRenderer.create(device, canvas, drawCode, DAYS);
   const picked = { x: 0.43, y: 0.75 }; // 選んでいる電池（地図の中の割合）
   let gpu: FleetGpu | null = null;
   let onCpu: Uint32Array | null = null; // CPUで計算した結果の写し
   let useGpu = device !== null;
-  let colors = readColors();
+  let colors = readMapColors();
   let today = 0; // 何日目の地図か。「日を進める」のあいだは端数も持つ
   let playing = false;
   let redraw = true; // 次のコマで描き直すか。動きがなければ描かず、端末の電力を使わない
@@ -43,7 +43,7 @@ export async function startFleetView(core: Core, device: GPUDevice | null) {
     if (!device) return;
     gpu?.destroy();
     gpu = await FleetGpu.create(device, map);
-    renderer!.show(gpu, size);
+    renderer!.show(gpu.failDay, size);
   }
 
   // ===== 計算 =====
@@ -71,7 +71,7 @@ export async function startFleetView(core: Core, device: GPUDevice | null) {
       }
       const ms = performance.now() - start;
       $(useGpu ? "fleet-gpu-ms" : "fleet-cpu-ms").textContent = `${ms < 10 ? ms.toFixed(1) : Math.round(ms)}ミリ秒`;
-      placeLabels($("fleet-labels"), core, map.size);
+      placeLabels($("fleet-labels"), map.size, LEVELS, core.failDay);
       describe();
       redraw = true;
       await new Promise(requestAnimationFrame); // 画面とほかの操作に順番をゆずる
@@ -181,16 +181,8 @@ export async function startFleetView(core: Core, device: GPUDevice | null) {
   // 画面の幅が変わったら（縦横の持ちかえなど）、グラフを描き直す。
   // タブの切りかえで初めて表示されたときも、ここで正しい幅になる
   new ResizeObserver(describe).observe($("one-chart"));
-  return { frame, recolor: () => { colors = readColors(); redraw = true; } };
+  return { frame, recolor: () => { colors = readMapColors(); redraw = true; } };
 }
 
 /** 画面用に、ハイフンをマイナス記号へ変える。 */
 const minus = (v: number) => String(v).replace("-", "−");
-
-/** 地図の色を style.css から読む。 */
-function readColors(): MapColors {
-  return {
-    soon: cssColor("--soon"), long: cssColor("--long"), dead: cssColor("--dead"),
-    line: cssColor("--map-line"),
-  };
-}
