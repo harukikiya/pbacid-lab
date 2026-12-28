@@ -52,6 +52,7 @@
 //! 係数は64ビットで求め、最後に32ビットへ丸めて渡す。WGSLの小数は32ビットまで。
 //!
 //! 省略: 気温の日ごとの変化、サルフェーション、夕方の始動の合否。
+pub mod places;
 
 use crate::patterns::parked::self_discharge_per_day;
 use crate::patterns::short_trips::shortfall_kept;
