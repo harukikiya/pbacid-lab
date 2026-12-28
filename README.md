@@ -15,7 +15,8 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
 - **車載シナリオ**: クランキング150A、補充電、暗電流30mA、休止後OCVによるSOC推定。
 - **WebGPUで見る鉛蓄電池**: 電解液を数十万マスの立体のまま計算し、好きな所で切って
   濃さの偏りを見る。もう1つは、気温と最初の残量だけが違う26万台を1年ぶん計算し、
-  始動できる境目を地図にする。
+  始動できる境目を地図にする。季節の気温と劣化を入れて10年続け、何年目の冬に始動
+  できなくなるかを見る地図もある。
 - **残量の推定くらべ**: シミュレーターを正解役にして、4つの推定（電流の積算、休んだ電圧で
   直す、オブザーバ、EKF）を競わせる。センサーのずれや電池の古さを変えた6.6万台で、
   どの推定がどんな条件で外れるかを地図にする。
@@ -29,6 +30,8 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/patterns/       現象を1つに絞った計算（6つ、patterns.html の参照実装）
   src/volume.rs       立体の電解液（app の見方1の参照実装）
   src/fleet.rs        電池の大群（app の見方2の参照実装）
+  src/fleet/winters.rs   大群に季節と劣化を足し、10年続ける（同じ見方の「何年目の冬まで」）
+  src/fleet/places.rs    日本の7か所の季節の気温（気象庁の平年値）
   src/estimate/       残量の推定くらべ（app の見方3の参照実装）
   src/measured.rs     公開データに合わせた係数の組と、実測とのずれ
   src/measured/crank.rs  始動の200Aと気温の効きを、実測に合わせる
@@ -56,6 +59,7 @@ cargo test                       # ユニットテスト＋doctest
 cargo run --example cranking_ocv # CLIデモ
 cargo run --example patterns     # CLIデモ（6つの現象の要点）
 cargo run --release --example tune_estimators  # 推定器の調整を選んだ表
+cargo run --release --example winters  # 何年目の冬に始動できなくなるかの表
 cargo run --example measured     # CLIデモ（実測とのずれと、合わせた係数）
 cargo run --example measured_page  # web/measured.html に埋める数字を1行で書き出す
 cargo doc --open                 # APIドキュメント
@@ -100,6 +104,8 @@ rustup target add wasm32-unknown-unknown
 - 寒さの式を使う所は3か所ある。Rustの `cell.rs` と、`web/simulator.html`、`web/patterns.html` の
   JS（`acidRatio`）。分極の `asinh` も同じ。変えるときは3か所そろえる。`app/` は係数を
   Rustから受け取るので、WGSLの式の形だけをそろえる。
+- 劣化の速さ（25℃で90日、10℃で2倍）は仮定のまま。寿命の統計（平均55か月）には合わせず、
+  桁が合うかを確かめるのに使った。合わせて決め直すなら、確かめに使える別のデータが要る。
 - 低温での充電の入りにくさ（`short_trips.rs` の `COLD_CHARGE_PER_C`、1℃あたり0.034）は、抵抗とは
   別の仮定として残した。始動の測定は、充電については何も言わないため。
 - `web/measured.html` は、Rustで計算した数字を描くだけ。式は書かず、数字は
@@ -131,8 +137,9 @@ rustup target add wasm32-unknown-unknown
 4. 実測データとの比較: `measured.rs` に、密閉型17Ahの放電と休止、車載AGM 92Ahの抵抗の表、
    始動用15Ahの200A・3秒、36機種の公称値を入れ、寒さと分極の式を直した。残りは、−15℃より
    下の測定、45Ah級の測定、残量で抵抗が増える式（実測は50%までほとんど変わらない）、充電の測定。
-5. サルフェーションと容量劣化: `patterns/sulfation.rs` に簡易モデルを入れた。
-   残りは、硬くなる時定数を実測に合わせること、放置と走行の計算に組み込むこと。
+5. サルフェーションと容量劣化: `patterns/sulfation.rs` に簡易モデルを入れ、走行の計算への
+   組み込みは `fleet/winters.rs` で済ませた。残りは、硬くなる時定数を実測に合わせることと、
+   格子の腐食（いつも満充電の電池にも寿命が来る理由）を足すこと。
 6. セル間ばらつき: `patterns/weak_cell.rs` に放電側を入れた。
    残りは、充電を繰り返したときのバランス崩れ。
 7. `web/simulator.html` の格子は、長く放電すると比重がマイナスになる（硫酸の出入りが
@@ -145,3 +152,4 @@ rustup target add wasm32-unknown-unknown
 
 MIT（LICENSE参照）。`crates/pbacid-core/data/` の実測データは、出典ごとの条件に従う
 （同じフォルダの README.md）。
+`crates/pbacid-core/src/fleet/places.rs` の気温は、気象庁ホームページの平年値を加工して作った。
