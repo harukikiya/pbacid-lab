@@ -28,6 +28,20 @@
 //! 4割近く減った。残りは別の原因（下の節）と思われる。表の値はテスト
 //! `bent_polarization_helps_on_everything_unused` で確かめている。
 //!
+//! ## 既定値のほうも、測定に近づいたか
+//!
+//! 既定の45Ahの分極は、大きさを始動の150Aで決めてあり（[`BatteryParams::automotive_12v`]）、
+//! 下の2つの電池には合わせていない。容量で換算して比べると、形を直しただけで近づいた。
+//!
+//! | 測定 | 測定の値 | 直す前の既定値 | いまの既定値 |
+//! |---|---|---|---|
+//! | 92Ah、5Aを10秒流したときの下がり幅 | 54mV | 22mV | 46mV |
+//! | 92Ah、25A | 233mV | 110mV | 190mV |
+//! | 92Ah、100A | 650mV | 441mV | 546mV |
+//! | 17Ah、0.85Aを1時間流して止め、10秒後から2時間で戻る電圧 | 130mV | 9mV | 62mV |
+//!
+//! まだ小さめに出る。値はテスト `defaults_got_closer_without_being_fitted` で確かめている。
+//!
 //! ## まだ足りないところ
 //!
 //! 係数を動かしても残るずれは、式の形から来ている。寒さの効きすぎと、分極が電流に比例する
@@ -740,6 +754,41 @@ mod tests {
                 assert!((written - now).abs() < 0.01, "{amps}A: 書いた値 {written}、計算 {now:.3}");
             }
         }
+    }
+
+    #[test]
+    fn defaults_got_closer_without_being_fitted() {
+        let near = |written: f64, now: f64| {
+            assert!((written - now).abs() < 1.0, "書いた値 {written}mV、計算 {now:.1}mV");
+        };
+        let old = |ah: f64| scaled_to(BatteryParams::automotive_12v_before(), ah);
+        let new = |ah: f64| scaled_to(BatteryParams::automotive_12v(), ah);
+        for (amps, measured, before, after) in
+            [(5.0, 54.0, 22.0, 46.0), (25.0, 233.0, 110.0, 190.0), (100.0, 650.0, 441.0, 546.0)]
+        {
+            let rows: Vec<PulseRow> =
+                pulse_rows().into_iter().filter(|r| r.current_a == amps).collect();
+            let mean = |f: &dyn Fn(&PulseRow) -> f64| rows.iter().map(f).sum::<f64>() / 4.0 * 1e3;
+            near(measured, mean(&|r| r.drop_v(10.0)));
+            near(before, mean(&|r| pulse_drop_v(&old(92.0), r.soc, amps, 10.0)));
+            near(after, mean(&|r| pulse_drop_v(&new(92.0), r.soc, amps, 10.0)));
+        }
+        // 電池1の、はじめの15回の休止。10秒後の行から、休止の最後の行まで
+        let samples = parse(data::GITT_BATTERY1);
+        let back = |volt: &[f64]| {
+            let stops: Vec<f64> = (1..samples.len())
+                .filter(|&i| samples[i].current_a == 0.0 && samples[i - 1].current_a > 0.0)
+                .map(|i| {
+                    let end = (i..samples.len()).take_while(|&k| samples[k].current_a == 0.0);
+                    volt[end.last().unwrap()] - volt[i]
+                })
+                .take(15)
+                .collect();
+            stops.iter().sum::<f64>() / stops.len() as f64 * 1e3
+        };
+        near(130.0, back(&samples.iter().map(|s| s.voltage_v).collect::<Vec<_>>()));
+        near(9.0, back(&replay(&old(17.0), 1.0, &samples)));
+        near(62.0, back(&replay(&new(17.0), 1.0, &samples)));
     }
 
     #[test]

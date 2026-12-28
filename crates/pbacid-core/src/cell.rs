@@ -109,10 +109,24 @@ pub struct BatteryParams {
 impl BatteryParams {
     /// 車載12Vスターターバッテリー（45Ah級）の典型パラメータ。
     ///
-    /// 大きさは典型的な値で、測ったものではない。寒さで増える形だけは、始動用15Ahの測定で
-    /// 決めた「液が受け持つ割合」（[`crate::measured::crank::ACID_SHARE`]）を借りている。
+    /// 大きさは典型的な値で、測ったものではない。次の2つの「形」だけは、別の電池の測定で決めた。
+    ///
+    /// - 寒さで増える形: 始動用15Ahの、液が受け持つ割合
+    ///   （[`crate::measured::crank::ACID_SHARE`]）。
+    /// - 分極の伸びが鈍る形: 車載AGM 92Ahの、鈍り始める電流を容量で換算した値
+    ///   （[`crate::measured::KNEE_PER_AH`] × 45Ah ＝ 5.6A）。
+    ///
+    /// 分極の抵抗は、始動の150Aを流し続けたときの電圧が、直す前（速い0.30V、遅い0.60V）と
+    /// 同じになるように置いた。前の値は始動を思い描いて決めたものだったため。小さい電流での
+    /// 抵抗として見ると、前の6.7倍になる。
     pub fn automotive_12v() -> Self {
-        Self { cold: ColdLaw::AcidShare(0.43), ..Self::automotive_12v_before() }
+        Self {
+            cold: ColdLaw::AcidShare(0.43),
+            polarization_knee_a: 5.6,
+            polarization_fast_resistance_ohm: 0.0135,
+            polarization_resistance_ohm: 0.027,
+            ..Self::automotive_12v_before()
+        }
     }
 
     /// 2026年12月に式を直す前の既定値。直した効果を比べるためだけに残してある。
@@ -368,6 +382,18 @@ mod tests {
         // 折れ曲がりを無限に遠ざけると、比例に戻る
         let straight = BatteryParams { polarization_knee_a: f64::INFINITY, ..p.clone() };
         assert_eq!(straight.settled_polarization_v(150.0, 0.002), 0.3);
+    }
+
+    #[test]
+    fn new_defaults_keep_cranking_and_lift_small_currents() {
+        let (new, old) = (BatteryParams::automotive_12v(), BatteryParams::automotive_12v_before());
+        let total = |p: &BatteryParams, a: f64| {
+            p.settled_polarization_v(a, p.polarization_fast_resistance_ohm + p.polarization_resistance_ohm)
+        };
+        // 150Aの始動では、直す前と同じ
+        assert!((total(&new, 150.0) / total(&old, 150.0) - 1.0).abs() < 0.01);
+        // 2Aでは6倍以上。小さい電流で大きすぎないかは measured.rs で測定と比べている
+        assert!((6.0..7.0).contains(&(total(&new, 2.0) / total(&old, 2.0))));
     }
 
     #[test]

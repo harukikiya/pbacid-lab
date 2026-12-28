@@ -223,10 +223,10 @@ export class Core {
     }));
   }
 
-  /** GPUへ送る決まり。Rustの `Rules`（28個）に `Field`（21個）を続けた、race.wgsl の Rules の並び。 */
+  /** GPUへ送る決まり。Rustの `Rules`（31個）に `Field`（21個）を続けた、race.wgsl の Rules の並び。 */
   raceRules() {
     return new Float32Array([
-      ...this.floats(this.rust.race_rules(), 28), ...this.floats(this.rust.race_field(), 21),
+      ...this.floats(this.rust.race_rules(), 31), ...this.floats(this.rust.race_field(), 21),
     ]);
   }
 

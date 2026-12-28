@@ -289,7 +289,7 @@ pub extern "C" fn race_ranges() -> *const f32 {
     KEPT.as_ptr().cast()
 }
 
-/// 全部で共通の決まり（`Rules`）の番地。小数が28個。
+/// 全部で共通の決まり（`Rules`）の番地。小数が31個。
 #[no_mangle]
 pub extern "C" fn race_rules() -> *const f32 { with_race(|r| (&raw const r.rules).cast()) }
 

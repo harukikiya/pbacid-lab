@@ -55,10 +55,12 @@ pub struct Real {
     pub ohm_full: f32,
     /// 残量が減ると足される内部抵抗 (Ω)。`(1 − 残量)²` を掛けて使う。
     pub ohm_low: f32,
-    /// 速い分極の抵抗 (Ω)。
+    /// 速い分極の抵抗 (Ω)。小さい電流での値。
     pub fast_ohm: f32,
-    /// 遅い分極の抵抗 (Ω)。
+    /// 遅い分極の抵抗 (Ω)。小さい電流での値。
     pub slow_ohm: f32,
+    /// 分極の伸びが鈍り始める電流 (A)。
+    pub knee_a: f32,
     /// 発電機が動いているあいだの端子電圧 (V)。
     pub alternator_v: f32,
 }
@@ -77,6 +79,7 @@ impl Real {
             ohm_low: (high - low) as f32,
             fast_ohm: p.polarization_fast_resistance_ohm as f32,
             slow_ohm: p.polarization_resistance_ohm as f32,
+            knee_a: p.polarization_knee_a as f32,
             alternator_v: ALTERNATOR_V as f32,
         }
     }
@@ -105,6 +108,13 @@ pub struct Terminal {
     pub voltage_v: f32,
 }
 
+/// 分極から見た電流 (A)。これに抵抗を掛けると、分極が落ち着く電圧になる。
+///
+/// 小さい電流ではもとの電流とほぼ同じで、大きくなるほど頭打ちに近づく（150Aが22Aほどになる）。
+/// 本体の [`BatteryParams::settled_polarization_v`] から、抵抗を外に出した形。こうしておくと、
+/// 速い分極と遅い分極で `asinh` を1回ずつ計算しなくて済む。
+pub fn bent_a(current_a: f32, knee_a: f32) -> f32 { knee_a * (current_a / knee_a).asinh() }
+
 impl Truth {
     /// 十分に休んだ、残量 `soc` の電池。
     pub fn rested(soc: f32) -> Self { Self { soc, fast_v: 0.0, slow_v: 0.0, surface_v: 0.0 } }
@@ -127,8 +137,9 @@ pub fn step(r: &Real, k: &Case, t: Truth, m: &Moment) -> (Truth, Terminal) {
     // 分極は、いまの電流で決まる行き先へ少しずつ近づく（1次遅れ）。
     // keep は、行き先までの差が何割残るか
     let toward = |now: f32, goal: f32, keep: f32| goal + (now - goal) * keep;
-    let fast_v = toward(t.fast_v, current_a * r.fast_ohm, m.keep_fast);
-    let slow_v = toward(t.slow_v, current_a * r.slow_ohm, m.keep_slow);
+    let bent = bent_a(current_a, r.knee_a);
+    let fast_v = toward(t.fast_v, bent * r.fast_ohm, m.keep_fast);
+    let slow_v = toward(t.slow_v, bent * r.slow_ohm, m.keep_slow);
     // 表面電荷は、充電中にたまり、それ以外では消えていく
     let surface_v = toward(t.surface_v, if engine { k.surface_v } else { 0.0 }, m.keep_surface);
 

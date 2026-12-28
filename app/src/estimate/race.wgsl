@@ -31,7 +31,7 @@ struct Tuning { // mod.rs の Tuning。小数11個
   kalman_noise_v: f32,
 }
 
-// mod.rs の Rules に、Field を続けたもの。小数が 28 + 21 = 49個。
+// mod.rs の Rules に、Field を続けたもの。小数が 31 + 21 = 52個。
 //
 // 設定値なのに uniform ではなく storage で受け取るのは、並びの決まりのため。
 // uniform では、中に入れた構造体や配列が16バイトの区切りから始まる決まりで、Rustの

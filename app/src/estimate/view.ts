@@ -33,7 +33,7 @@ export async function startEstimateView(core: Core, device: GPUDevice | null) {
   core.newRace();
   const ranges = core.raceRanges();
   const base = ranges.map((r) => r.usual); // 軸に選ばなかったずれの、いまの大きさ
-  const tuning: RaceTuning = { restMin: 60, observerH: 8, observerI: 0, kalmanMv: 40 };
+  const tuning: RaceTuning = { restMin: 90, observerH: 8, observerI: 0, kalmanMv: 40 };
   let axes: [number, number] = [0, 1]; // 横軸と縦軸の、ずれの番号
   // CPUだけのときは数を減らす。1台の計算が重いので、6万台では何十秒も待つことになる
   let size = device ? 256 : 48;

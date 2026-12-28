@@ -15,7 +15,7 @@ struct Moment { // usage.rs の Moment。小数9つ（36バイト）
   noise_v: f32,
 }
 
-struct Real { // truth.rs の Real。小数8つ
+struct Real { // truth.rs の Real。小数9つ
   capacity_ah: f32,
   ocv_empty_v: f32,
   ocv_span_v: f32,
@@ -23,6 +23,7 @@ struct Real { // truth.rs の Real。小数8つ
   ohm_low: f32,
   fast_ohm: f32,
   slow_ohm: f32,
+  knee_a: f32,
   alternator_v: f32,
 }
 
@@ -36,6 +37,9 @@ fn truth_rested(soc: f32) -> Truth { return Truth(soc, 0.0, 0.0, 0.0); }
 // 行き先 goal まで近づける。keep は、差が何割残るか
 fn toward(now: f32, goal: f32, keep: f32) -> f32 { return goal + (now - goal) * keep; }
 
+// 分極から見た電流。大きくなるほど頭打ちに近づく
+fn bent_a(current_a: f32, knee_a: f32) -> f32 { return knee_a * asinh(current_a / knee_a); }
+
 fn truth_step(r: Real, k: Case, t: Truth, m: Moment) -> TruthAndTerminal {
   let capacity_ah = r.capacity_ah * k.health;
   let engine = m.engine > 0.0;
@@ -46,8 +50,9 @@ fn truth_step(r: Real, k: Case, t: Truth, m: Moment) -> TruthAndTerminal {
   let used_ah = select(ah, ah * k.charge_in, engine);
   let soc = clamp(t.soc - used_ah / capacity_ah - m.leak, 0.0, 1.0);
 
-  let fast_v = toward(t.fast_v, current_a * r.fast_ohm, m.keep_fast);
-  let slow_v = toward(t.slow_v, current_a * r.slow_ohm, m.keep_slow);
+  let bent = bent_a(current_a, r.knee_a);
+  let fast_v = toward(t.fast_v, bent * r.fast_ohm, m.keep_fast);
+  let slow_v = toward(t.slow_v, bent * r.slow_ohm, m.keep_slow);
   let surface_v = toward(t.surface_v, select(0.0, k.surface_v, engine), m.keep_surface);
 
   let used = 1.0 - soc;

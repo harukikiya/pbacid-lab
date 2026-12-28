@@ -228,7 +228,7 @@
             <details>
               <summary>推定の調整と、電池の数</summary>
               <label class="ctl"><span>休んだ電圧: 平均する時間 <output id="race-rest-value"></output></span>
-                <input id="race-rest" type="range" min="10" max="120" step="10" value="60"></label>
+                <input id="race-rest" type="range" min="10" max="120" step="10" value="90"></label>
               <label class="ctl"><span>オブザーバ: 差が3分の1に縮む時間 <output id="race-pull-value"></output></span>
                 <input id="race-pull" type="range" min="1" max="24" step="1" value="8"></label>
               <label class="ctl"><span>オブザーバ: I項の強さ <output id="race-i-value"></output></span>
@@ -245,14 +245,14 @@
           <div id="race-found" class="text">
             <p><b>電圧も見る3つはほぼ互角で、電流の積算だけが大きく外れます。</b></p>
             <dl class="score" aria-label="使い方ごとの、その日いちばんの外れの平均">
-              <div><dt>通勤</dt><dd style="--v:15.0">積算 15.0</dd><dd style="--v:2.6">休んだ電圧 2.6</dd><dd style="--v:3.1">オブザーバ 3.1</dd><dd style="--v:2.8">EKF 2.8</dd></div>
-              <div><dt>配達</dt><dd style="--v:22.7">積算 22.7</dd><dd style="--v:5.7">休んだ電圧 5.7</dd><dd style="--v:6.1">オブザーバ 6.1</dd><dd style="--v:5.5">EKF 5.5</dd></div>
-              <div><dt>置きっぱなし</dt><dd style="--v:18.8">積算 18.8</dd><dd style="--v:1.7">休んだ電圧 1.7</dd><dd style="--v:1.7">オブザーバ 1.7</dd><dd style="--v:1.8">EKF 1.8</dd></div>
+              <div><dt>通勤</dt><dd style="--v:15.0">積算 15.0</dd><dd style="--v:2.9">休んだ電圧 2.9</dd><dd style="--v:3.0">オブザーバ 3.0</dd><dd style="--v:2.7">EKF 2.7</dd></div>
+              <div><dt>配達</dt><dd style="--v:22.7">積算 22.7</dd><dd style="--v:5.4">休んだ電圧 5.4</dd><dd style="--v:6.1">オブザーバ 6.1</dd><dd style="--v:5.6">EKF 5.6</dd></div>
+              <div><dt>置きっぱなし</dt><dd style="--v:18.8">積算 18.8</dd><dd style="--v:1.7">休んだ電圧 1.7</dd><dd style="--v:1.6">オブザーバ 1.6</dd><dd style="--v:1.7">EKF 1.7</dd></div>
             </dl>
             <p class="hint">単位はポイント。7つのずれをでたらめに変えた96台で、2日目からの「その日いちばんの外れ」を平均したものです。</p>
             <ul>
               <li><b>電流の積算:</b> まちがいを忘れません。電流計が50mAずれると、2週間で約35ポイント外れます。</li>
-              <li><b>休んだ電圧で直す:</b> 3時間続けて休めば直ります。休みが足りない車では、積算と同じになります。</li>
+              <li><b>休んだ電圧で直す:</b> 4時間半続けて休めば直ります。休みが足りない車では、積算と同じになります。</li>
               <li><b>オブザーバ:</b> 最初の思い込みを直すのに1日ほどかかります。走ったあとの表面電荷にも引っぱられます。</li>
               <li><b>EKF:</b> 思い込みを直すのは最速です。内部抵抗が3倍に増えた電池で配達すると、13ポイントほど少なく見積もります。</li>
               <li><b>3つに共通:</b> 電圧計やOCV表が30mVずれると、約3ポイント外れたままになります。</li>

@@ -187,10 +187,12 @@ impl Tuning {
     /// （`1e-5` と10mV、`3e-5` と40mV、`1e-4` と80mVがほぼ同点）。効くのは2つの比、つまり
     /// 「数えた残量と電圧の、どちらを疑うか」だから。ここでは真ん中の組を選んだ。
     ///
-    /// ずれの範囲が変われば、いちばんよい値も変わる。どの電池にも合う値ではない。
+    /// ずれの範囲や電池の式が変われば、いちばんよい値も変わる。どの電池にも合う値ではない。
+    /// 実際、分極の式を直したとき（小さい電流の分極が大きくなった）に、休んだ電圧の1区間は
+    /// 60分から90分に変わった。走ったあとに残る分極が消えるまで、長く待つほうがよくなったため。
     pub fn chosen() -> Self {
         Self {
-            rest_span_s: 3600.0,
+            rest_span_s: 5400.0,
             rest_a: 0.5,
             settled_v: 0.008,
             shrink_max: 0.8,
@@ -396,7 +398,7 @@ mod tests {
         for m in &diary.moments { racer = racer.step(&slow, &case, m); }
         assert_eq!(racer.rest.soc, racer.counted, "積算とまったく同じ");
         let [counted, rest, ..] = last_week(Usage::Delivery, case);
-        assert!(rest < 6.0 && counted > 20.0, "1時間なら間に合う: {rest}");
+        assert!(rest < 6.0 && counted > 20.0, "1時間半ずつなら、ぎりぎり間に合う: {rest}");
     }
 
     #[test]
@@ -416,7 +418,7 @@ mod tests {
 
     #[test]
     fn surface_charge_fools_the_always_on_estimators() {
-        // 走ったあとの高い電圧を、残量が増えたと読む。3時間待って先読みする方法は影響が小さい
+        // 走ったあとの高い電圧を、残量が増えたと読む。4時間半待って先読みする方法は影響が小さい
         let shiny = Case { surface_v: 0.15, ..Case::design() };
         let [counted, rest, observer, kalman] = last_week(Usage::Commute, shiny);
         assert!(observer > 4.5 && kalman > 4.5 && rest < 3.5 && counted < 2.5, "{rest} {observer} {kalman}");

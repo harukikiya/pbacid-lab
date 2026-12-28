@@ -434,6 +434,8 @@ pub fn sli_15ah_same_rate(temperature_c: f64) -> CrankSet {
             specific_gravity_empty: 1.075,
             resistance_base_ohm: 0.0079,
             cold: ColdLaw::SameRate(TEMPERATURE_SLOPE_PER_C),
+            // 200Aでしか測っていないので、その電流での値をそのまま掛ける
+            polarization_knee_a: f64::INFINITY,
             polarization_fast_resistance_ohm: 0.0040,
             polarization_fast_tau_s: 0.19,
             polarization_resistance_ohm: 0.0108,

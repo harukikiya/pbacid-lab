@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | OCVと残量の関係 | 直線 | 同じ直線 |
 //! | 容量、内部抵抗、充電で入る割合 | 電池ごとに違う | 設計値のまま |
-//! | 速い分極（秒で戻る） | 別に計算する | 内部抵抗に含めてしまう |
+//! | 速い分極（秒で戻る） | 育つ途中も計算する | すぐ落ち着くとみなす |
 //! | 遅い分極（15分で戻る） | 計算する | 同じ式で計算する |
 //! | 表面電荷、自己放電 | ある | ないと思っている |
 //! | 発電機の電圧 | 14.4V | 充電中の電圧は使わない |
@@ -19,7 +19,7 @@
 //! OCVの表のずれは、電圧計のずれ（[`Case::voltage_offset_v`](super::Case)）に
 //! まとめて考える。推定器から見ると、どちらも「電圧が何mVか違う」ことに変わりはない。
 
-use super::truth::Real;
+use super::truth::{bent_a, Real};
 use crate::cell::BatteryParams;
 
 /// 推定器が信じている電池。`belief.wgsl` の `Belief` と同じ順番。
@@ -34,12 +34,16 @@ pub struct Belief {
     pub ocv_empty_v: f32,
     /// 残量0から満充電までのOCVの差 (V)。
     pub ocv_span_v: f32,
-    /// 満充電の内部抵抗 (Ω)。速い分極の分も足してある。
+    /// 満充電の内部抵抗 (Ω)。
     pub ohm_full: f32,
     /// 残量が減ると足される内部抵抗 (Ω)。`(1 − 残量)²` を掛けて使う。
     pub ohm_low: f32,
-    /// 遅い分極の抵抗 (Ω)。
+    /// 速い分極の抵抗 (Ω)。小さい電流での値。
+    pub fast_ohm: f32,
+    /// 遅い分極の抵抗 (Ω)。小さい電流での値。
     pub slow_ohm: f32,
+    /// 分極の伸びが鈍り始める電流 (A)。
+    pub knee_a: f32,
     /// これより大きな電流が電池へ入っていれば充電中とみなす (A)。
     pub charging_a: f32,
     /// これより大きな電流が電池から出ていれば始動中とみなす (A)。
@@ -69,9 +73,11 @@ impl Belief {
             charge_in: BatteryParams::automotive_12v().charge_efficiency as f32,
             ocv_empty_v: real.ocv_empty_v,
             ocv_span_v: real.ocv_span_v,
-            ohm_full: real.ohm_full + real.fast_ohm,
+            ohm_full: real.ohm_full,
             ohm_low: real.ohm_low,
+            fast_ohm: real.fast_ohm,
             slow_ohm: real.slow_ohm,
+            knee_a: real.knee_a,
             charging_a: 0.5,
             cranking_a: 100.0,
         }
@@ -86,7 +92,7 @@ impl Belief {
 
     /// 遅い分極の次の値 (V)。
     pub fn next_slow(&self, slow_v: f32, seen: &Seen) -> f32 {
-        let goal = seen.current_a * self.slow_ohm;
+        let goal = bent_a(seen.current_a, self.knee_a) * self.slow_ohm;
         goal + (slow_v - goal) * seen.keep_slow
     }
 
@@ -107,6 +113,7 @@ impl Belief {
         let used = 1.0 - soc;
         self.ocv_empty_v + self.ocv_span_v * soc
             - current_a * (self.ohm_full + self.ohm_low * used * used)
+            - bent_a(current_a, self.knee_a) * self.fast_ohm
             - slow_v
     }
 

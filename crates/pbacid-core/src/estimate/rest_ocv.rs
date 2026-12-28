@@ -30,7 +30,7 @@
 //! 3. どちらでもない、または先読みが遠すぎるときは、直さずに次を待つ。
 //!
 //! - **強い所**: ゆっくり休める車なら、最初の思い込みも、積もったずれも消せる。
-//! - **弱い所**: 3時間続けて休まないと一度も直せず、ただの積算と同じになる。
+//! - **弱い所**: 4時間半続けて休まないと一度も直せず、ただの積算と同じになる。
 //!   電圧計のずれは、そのまま残量のずれになる（10mVで約1ポイント）。
 
 use super::belief::{Belief, Seen};
@@ -111,8 +111,8 @@ mod tests {
     fn settled_voltage_gives_the_charge() {
         let b = Belief::new(&Real::new());
         let ocv = b.ocv_empty_v + b.ocv_span_v * 0.65;
-        assert!((rest(3, |_| ocv) - 0.65).abs() < 1e-3);
-        assert!(rest(2, |_| ocv) < 0.21, "3区間そろうまでは直さない");
+        assert!((rest(5, |_| ocv) - 0.65).abs() < 1e-3);
+        assert!(rest(4, |_| ocv) < 0.21, "3区間そろうまでは直さない");
     }
 
     #[test]
@@ -120,8 +120,8 @@ mod tests {
         let b = Belief::new(&Real::new());
         let ocv = b.ocv_empty_v + b.ocv_span_v * 0.65;
         for hours in [1.0, 2.0, 4.0] {
-            // 60mV高い所から、時定数 hours 時間で下りてくる。3時間後にもまだ高い
-            let soc = rest(3, |s| ocv + 0.06 * (-s / (hours * 3600.0)).exp());
+            // 60mV高い所から、時定数 hours 時間で下りてくる。4時間半後にもまだ高い
+            let soc = rest(5, |s| ocv + 0.06 * (-s / (hours * 3600.0)).exp());
             assert!((soc - 0.65).abs() < 0.01, "時定数{hours}時間: {soc}");
         }
     }
