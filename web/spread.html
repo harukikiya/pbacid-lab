@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>条件を2000通り振って、始動の実測と比べる</title>
+<style>
+/* 色。左が明るい表示、右が暗い表示。measured.html と同じ役割で使う:
+   実測は文字の色、いまの式は青、直す前の式は赤 */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f7f7f5,#14161a); --fg:light-dark(#1c1e21,#e8eaed); --card:light-dark(#fff,#1e2126);
+  --line:light-dark(#d8dade,#33373d); --muted:light-dark(#4f555d,#a9afb8); --band:light-dark(#0e3d7e,#0c2140);
+  --now:light-dark(#1a66ab,#4a9ae0); --before:light-dark(#c8202c,#ee5a5f); --wide:light-dark(#c9dcef,#24425f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;font:16px/1.65 system-ui,sans-serif;background:var(--bg);color:var(--fg);overflow-x:clip;-webkit-text-size-adjust:100%}
+.wrap{max-width:860px;margin:0 auto;padding-inline:16px}
+h1{font-size:clamp(25px,6.4vw,38px);line-height:1.25;margin:0;text-wrap:balance}
+h2{font-size:clamp(20px,5.2vw,25px);line-height:1.35;margin:0 0 8px;text-wrap:balance}
+h3{font-size:16px;line-height:1.4;margin:0 0 4px}
+p{margin:0 0 12px}
+ul{margin:0 0 14px;padding-left:1.2em}
+li{margin-bottom:6px}
+a{color:var(--now);overflow-wrap:anywhere}
+button{font:inherit;font-size:15px;min-height:44px;padding:4px 6px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+:focus-visible{outline:3px solid var(--now);outline-offset:2px}
+
+/* 上の帯: 戻る、表示の切りかえ、5つのタブ。タブは送っても上に残す */
+.band{background:var(--band);color:#fff}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding-block:8px}
+.bar a{color:#fff;padding-block:10px}
+.bar button{background:transparent;border-color:#ffffff66;color:#fff;font-size:14px;padding-inline:12px}
+.bar button.active{background:#fff;color:#0e3d7e}
+nav{position:sticky;top:0;z-index:5}
+.tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding-inline:8px}
+.tabs a{color:#dbe7f8;text-decoration:none;text-align:center;font-size:15px;line-height:46px;border-bottom:3px solid transparent}
+.tabs a[aria-current]{color:#fff;font-weight:700;border-color:#fff}
+.tabs a:focus-visible{outline-color:#fff;outline-offset:-4px}
+.lead{padding-block:14px 20px}
+.lead p{margin:8px 0 0;color:#dbe7f8;font-size:15px}
+
+/* 中身の部品 */
+.view{padding-block:18px 28px}
+.cap{font-size:14px;line-height:1.55;color:var(--muted)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;margin:0 0 8px}
+.cards{display:grid;gap:12px;margin-block:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.card p{margin:0}
+.chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:6px;margin:0 0 10px}
+.chips button[aria-pressed=true]{background:var(--now);border-color:var(--now);color:light-dark(#fff,#0c1420);font-weight:700}
+summary{cursor:pointer;min-height:44px;line-height:44px;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:15px;margin-bottom:12px}
+th{font-size:13px;color:var(--muted);line-height:1.35;font-weight:600}
+th,td{padding:8px 4px;border-bottom:1px solid var(--line);vertical-align:top;text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+table.words th,table.words td{text-align:left}
+table.words td:first-child{white-space:nowrap;font-weight:700}
+
+/* 大きい数字を3つ並べる */
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
+.tiles div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;font-size:13px;line-height:1.4;color:var(--muted)}
+.tiles b{display:block;font-size:25px;line-height:1.3;color:var(--fg);font-variant-numeric:tabular-nums}
+
+/* 気温ごとの横の図。左に気温、まん中に図、右に数字。図の中の位置は % で置く */
+.row{display:grid;grid-template-columns:4.8em minmax(0,1fr) 5.7em;gap:8px;align-items:center;font-size:15px;line-height:1.35;padding:6px 0;border-top:1px solid var(--line)}
+.row small{display:block;font-size:12px;color:var(--muted);white-space:nowrap}
+.row>b{text-align:right;font-variant-numeric:tabular-nums}
+.row>b small{font-weight:400}
+.track{position:relative;height:36px;margin-inline:6px}
+.track>*{position:absolute}
+.track .zero{top:-7px;bottom:-7px;width:0;border-left:2px solid var(--fg)}
+.track .goal{top:-7px;bottom:-7px;width:0;border-left:2px dashed var(--fg)}
+.track .range{top:50%;height:12px;margin-top:-6px;border-radius:6px;background:var(--wide)}
+.track .bar1,.track .bar2{left:0;height:12px;border-radius:0 4px 4px 0}
+.track .bar1{top:5px;background:var(--now)}
+.track .bar2{top:19px;background:var(--before)}
+.dot{display:inline-block;width:15px;height:15px;border-radius:50%;border:3px solid var(--now);background:var(--now);vertical-align:-2px}
+.dot.open{background:var(--bg)}
+.track .dot{top:50%;margin:-7.5px}
+.mark{display:inline-block;width:4px;height:20px;border-radius:2px;background:var(--fg);vertical-align:-4px}
+.track .mark{top:50%;margin:-10px 0 0 -2px}
+.swatch{display:inline-block;width:20px;height:12px;border-radius:6px;background:var(--wide);vertical-align:-1px}
+.swatch.now{background:var(--now);border-radius:0 4px 4px 0}
+.swatch.before{background:var(--before);border-radius:0 4px 4px 0}
+.scale{font-size:13px;color:var(--muted);border-top:0;padding-top:4px}
+.scale .track{height:20px}
+.scale .track span{transform:translateX(-50%);white-space:nowrap}
+.sides{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:0 0 4px}
+
+/* 1回ごとの図。なぞるとその回の値が下に出る。縦に送る指の動きは、ページにゆずる */
+svg{display:block;width:100%;height:320px;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+svg text{font:13px system-ui,sans-serif;fill:var(--muted)}
+svg .grid{stroke:var(--line)}
+svg .wide{fill:var(--wide)}
+svg .mid{fill:none;stroke:var(--now);stroke-width:2;stroke-linejoin:round}
+.read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:13px;line-height:1.35;border-block:1px solid var(--line);padding:8px 0;margin:4px 0 12px}
+.read b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+.ring{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--fg);vertical-align:-1px}
+.ring.out{background:var(--bg);border:2.5px solid var(--before)}
+footer{border-top:1px solid var(--line);padding:14px 0 40px;font-size:14px;color:var(--muted)}
+@media(min-width:720px){.cards{grid-template-columns:1fr 1fr}.row{grid-template-columns:7em minmax(0,1fr) 7em}svg{height:380px}}
+</style>
+</head>
+<body>
+<header class="band" id="top"><div class="wrap bar"><a href="measured.html">← 実測と比べる</a><div>
+<button data-theme-btn="auto" class="active">端末</button>
+<button data-theme-btn="light">ライト</button>
+<button data-theme-btn="dark">ダーク</button></div></div></header>
+<nav class="band" aria-label="見る内容"><div class="wrap tabs" id="tabs">
+<a href="#gap">結論</a><a href="#inside">割合</a><a href="#each">1回ごと</a><a href="#sd">ばらつき</a><a href="#basis">前提</a>
+</div></nav>
+
+<main>
+<!-- 結論: 気温ごとの、平均の差 -->
+<div id="view-gap">
+<div class="band"><div class="wrap lead">
+<h1>計算は、15℃と5℃で実測より低めに出る</h1>
+<p>係数、残量、液の温度を振って2000通り計算し、始動の実測150回と比べました。15℃で0.15V、5℃で0.10Vの差は、2000通りのほぼ全部に残りました。</p>
+</div></div>
+<div class="wrap view">
+<h2>3秒後の電圧の差（計算−実測）</h2>
+<div class="chips" id="gap-chips"></div>
+<div class="key"><span><i class="dot"></i> 合わせに使った気温</span><span><i class="dot open"></i> 使っていない気温</span><span><i class="swatch"></i> 95%が入る幅</span></div>
+<div class="sides"><span>← 計算が低い</span><span>計算が高い →</span></div>
+<div id="gap-rows"></div>
+<p class="cap" style="margin-top:8px" id="gap-note"></p>
+<div class="cards">
+<div class="card"><h3>条件の分からなさだけでは、説明しにくい</h3><p>式が正しいとして作った偽の測定5000組のうち、これほど差が出たのは1%でした。寒さの式の形に、まだ足りないものがありそうです。</p></div>
+<div class="card"><h3>−5℃は、まだ言い切れない</h3><p>真ん中は0.17V低いのですが、充電がどこまで入っていたか分からず、幅が広く出ます。寒い日の始めの残量を測れば、はっきりします。</p></div>
+<div class="card"><h3>使うときは、0.2Vの幅をつける</h3><p>公開している式の外れは、150回中145回が0.2V以内で、最大でも0.27Vでした。200Aで下がる幅は3〜4Vです。</p></div>
+<div class="card"><h3>直す前の式より、ずっと近い</h3><p>同じ比べをすると、直す前の式は−5℃で2.6V、−15℃で3.6Vも低く出ます。</p></div>
+</div>
+</div></div>
+
+<!-- 割合: 95%の幅に入った回数 -->
+<div id="view-inside" class="wrap view" hidden>
+<h2>幅に入ったのは150回中106回</h2>
+<div class="tiles"><div><b>106回</b>いまの式</div><div><b>145回</b>式が正しいときの平均</div><div><b>30回</b>直す前の式</div></div>
+<div class="key"><span><i class="swatch now"></i> いまの式</span><span><i class="swatch before"></i> 直す前の式</span><span>破線: 95%</span></div>
+<div id="inside-rows"></div>
+<p class="cap" style="margin-top:8px">2000通りのうち95%が入る幅に、実測が入った割合です。右の数字は、いまの式で入った回数と、測った回数です。</p>
+<h2 style="margin-top:20px">合わせに使ったかで分ける</h2>
+<table id="group-table"></table>
+<p class="cap">合わせに使った30回のほうが、入る割合は低くなりました。同じ気温の10回はほぼ同じ所に並ぶので、平均が0.1V外れると、10回まとめて幅の外に出ます。</p>
+</div>
+
+<!-- 1回ごと: 気温を選んで、計算の幅と実測の点を見る -->
+<div id="view-each" class="wrap view" hidden>
+<h2 id="each-title"></h2>
+<div class="chips" id="each-chips"></div>
+<div class="key"><span><i class="ring"></i> 実測</span><span><i class="ring out"></i> 幅の外の実測</span><span><i class="swatch"></i> 計算の95%の幅</span></div>
+<svg id="each-chart" role="img" aria-labelledby="each-title"></svg>
+<div class="read" id="each-read"></div>
+<p id="each-note"></p>
+<details><summary>数値で見る</summary><table id="each-table"></table></details>
+</div>
+
+<!-- ばらつき: 1回ごとの電圧の標準偏差 -->
+<div id="view-sd" class="wrap view" hidden>
+<h2>15℃以下は、実測が速く弱る</h2>
+<p>同じ気温の中で、3秒後の電圧がどれだけばらつくか（標準偏差）です。ほとんどは、くり返し使うほど電圧が下がっていく分です。</p>
+<div class="key"><span><i class="mark"></i> 実測</span><span><i class="dot"></i> 計算の真ん中</span><span><i class="swatch"></i> 95%が入る幅</span></div>
+<div id="sd-rows"></div>
+<p class="cap" style="margin-top:8px">15℃と−15℃では、実測が計算の幅の外にあります。5℃と−5℃は、幅の端に近いところです。</p>
+<div class="card"><h3>測り直しのばらつきは、約2mV</h3><p>となり合う回どうしのでこぼこは2mVほどしかありません。0.1Vの差は、測定の誤差では説明できない大きさです。</p></div>
+</div>
+
+<!-- 前提: 何を、どれだけ、なぜその幅で振ったか -->
+<div id="view-basis" class="wrap view" hidden>
+<h2>何を、どれだけ振ったか</h2>
+<table class="words"><thead><tr><th>振ったもの</th><th>幅</th><th>根拠</th></tr></thead><tbody>
+<tr><td>係数3つ</td><td>30回分の重みを変えて合わせ直す</td><td>25、5、−15℃の2〜11回目だけ</td></tr>
+<tr><td>始めの残量</td><td id="missing-text"></td><td>休んだ後の電圧が、25℃より低い分</td></tr>
+<tr><td>液の温度</td><td>気温より0〜15℃高い</td><td>流した熱と、空気で冷える速さの範囲</td></tr>
+<tr><td>容量</td><td>15Ahの±10%</td><td><b>仮定</b>。振らなくても、結果はほぼ同じ</td></tr>
+</tbody></table>
+<p class="cap">幅は、合わせに使った30回、流す前の電圧、文献の値から決めました。流している間の電圧を使ったのは、電池を温める熱だけです。1通りごとに、振った残量と温度で係数を合わせ直しています。</p>
+<h2>どれが、幅を決めているか</h2>
+<table id="width-table"></table>
+<p class="cap">1つだけ振ったときの、差の幅の広さ（V、2〜11回目）です。−5℃は残量、ほかは係数で決まります。</p>
+<h2>気をつけること</h2>
+<ul>
+<li>測ったのは1個の電池です。電池ごとの差は、この比べに入っていません。</li>
+<li>155回は、同じ電池をくり返し使った続きの測定で、独立ではありません。独立を仮定した検定は使わず、式から作った偽の測定と比べました。</li>
+<li>各気温の1回目（5回）は外しました。満充電の直後だけ、電圧が高く出るためです。</li>
+<li>残量も液の温度も、測った記録がありません。電池の重さと大きさは、同じ15Ah・200Aの市販品の値で代えました。</li>
+<li>データを作った研究の論文本文は、読めていません。</li>
+</ul>
+<h2>出典</h2>
+<ul>
+<li><b>始動の測定:</b> Tomas Finsterle, Jan Kasper, Šárka Paušová, Karel Bouzek（チェコ工科大学）<a href="https://doi.org/10.5281/zenodo.17459188">doi.org/10.5281/zenodo.17459188</a>、CC BY 4.0。155回に間引いて使いました。</li>
+<li><b>電圧と温度:</b> D. N. Craig, G. W. Vinal, J. Res. Natl. Bur. Stand. 24, 475 (1940) <a href="https://nvlpubs.nist.gov/nistpubs/jres/24/jresv24n4p475_A1b.pdf">PDF</a></li>
+<li><b>電池の比熱:</b> SAE 2017-01-1211（米国環境保護庁）の車載AGM、792J/(kg·K)</li>
+<li><b>重さと大きさ:</b> <a href="https://www.exidegroup.com/en/battery/EK151">Exide EK151</a>（4.80kg、150×90×145mm）</li>
+<li><b>空気で冷える速さ:</b> Incropera ほか『Fundamentals of Heat and Mass Transfer』第6版の、気体の2〜250W/(m²·K)</li>
+</ul>
+<p>計算は <a href="https://github.com/harukikiya/pbacid-lab/blob/main/crates/pbacid-core/src/measured/spread.rs">spread.rs</a> にあります。</p>
+</div>
+</main>
+<footer><div class="wrap">教育用のモデルです。実電池の設計、診断、安全の判断には使えません。</div></footer>
+
+<script>
+"use strict";
+// 条件を振った計算と、実測の比べ。計算はすべて Rust（crates/pbacid-core/src/measured/spread.rs）で
+// 済ませてあり、このページは結果の数字を描くだけ。式はここに書かない。
+//
+// 読む順番: DATA（数字）→ 小さな道具 → タブごとの描き方 → タブの切りかえ。
+
+// ===== 数字 =====
+// 次の1行は `cargo run --release --example spread_page` の出力。手で直さないこと。
+// 名前の意味は、Rustの measured/page.rs の spread_data にある。
+const DATA = {"now":[{"temp":25,"ah":[0.17,0.33,0.50,0.67,0.83,1.00,1.17,1.33,1.50,1.67,1.83,2.00,2.17,2.33,2.50,2.67,2.83,3.00,3.17,3.33,3.50,3.67,3.83,4.00,4.17,4.33,4.50,4.67,4.83,5.00,5.17,5.33,5.50,5.67,5.83,6.00,6.17,6.33,6.50,6.67,6.83,7.00,7.17,7.33,7.50,7.67,7.83],"v":[10.491,10.465,10.443,10.420,10.394,10.368,10.342,10.316,10.286,10.257,10.223,10.193,10.160,10.123,10.089,10.056,10.019,9.981,9.944,9.907,9.862,9.821,9.784,9.743,9.695,9.650,9.606,9.557,9.513,9.464,9.420,9.367,9.315,9.263,9.211,9.159,9.100,9.048,8.984,8.921,8.854,8.787,8.724,8.653,8.579,8.497,8.419],"lo":[10.503,10.400,10.349,10.320,10.289,10.257,10.228,10.198,10.168,10.133,10.097,10.064,10.026,9.991,9.954,9.912,9.869,9.829,9.784,9.741,9.694,9.649,9.599,9.551,9.498,9.444,9.390,9.332,9.277,9.217,9.158,9.094,9.028,8.965,8.895,8.828,8.755,8.681,8.610,8.531,8.449,8.370,8.284,8.199,8.106,8.012,7.918],"mid":[10.550,10.444,10.393,10.363,10.333,10.301,10.272,10.244,10.214,10.180,10.146,10.114,10.078,10.044,10.010,9.971,9.931,9.894,9.852,9.813,9.769,9.729,9.683,9.640,9.592,9.542,9.496,9.445,9.396,9.342,9.291,9.236,9.179,9.125,9.066,9.008,8.947,8.883,8.823,8.755,8.686,8.621,8.551,8.481,8.406,8.330,8.254],"hi":[10.701,10.594,10.544,10.516,10.486,10.456,10.428,10.399,10.369,10.336,10.302,10.267,10.231,10.199,10.164,10.125,10.085,10.048,10.007,9.969,9.928,9.889,9.845,9.805,9.762,9.716,9.674,9.627,9.581,9.529,9.482,9.432,9.379,9.330,9.276,9.228,9.171,9.116,9.063,9.005,8.949,8.890,8.829,8.771,8.711,8.650,8.591],"parts":[{"n":10,"inside":9,"gap":[-0.093,-0.049,0.105],"lower":81,"sd":[0.078,0.102,0.112,0.123]},{"n":37,"inside":37,"gap":[-0.260,-0.123,0.067],"lower":92,"sd":[0.534,0.478,0.571,0.664]},{"n":47,"inside":46,"gap":[-0.218,-0.105,0.074],"lower":92,"sd":[0.609,0.558,0.659,0.755]}]},{"temp":15,"ah":[0.17,0.33,0.50,0.67,0.83,1.00,1.17,1.33,1.50,1.67,1.83,2.00,2.17,2.33,2.50,2.67,2.83,3.00,3.17,3.33,3.50,3.67,3.83,4.00,4.17,4.33,4.50,4.67,4.83,5.00,5.17,5.33,5.50,5.67,5.83,6.00,6.17,6.33],"v":[10.461,10.450,10.435,10.409,10.383,10.357,10.324,10.290,10.257,10.219,10.186,10.145,10.108,10.067,10.022,9.978,9.929,9.881,9.829,9.773,9.717,9.654,9.587,9.520,9.446,9.367,9.286,9.204,9.122,9.044,8.966,8.891,8.817,8.742,8.664,8.586,8.504,8.423],"lo":[10.292,10.267,10.236,10.209,10.172,10.141,10.107,10.069,10.025,9.984,9.942,9.903,9.859,9.813,9.766,9.713,9.663,9.611,9.559,9.505,9.450,9.390,9.333,9.274,9.213,9.147,9.085,9.019,8.948,8.880,8.809,8.736,8.667,8.590,8.514,8.433,8.355,8.273],"mid":[10.350,10.322,10.290,10.261,10.224,10.193,10.161,10.125,10.084,10.046,10.008,9.972,9.930,9.888,9.844,9.796,9.750,9.704,9.656,9.608,9.558,9.504,9.452,9.399,9.345,9.285,9.228,9.171,9.108,9.047,8.986,8.923,8.862,8.796,8.734,8.665,8.597,8.529],"hi":[10.445,10.417,10.386,10.356,10.318,10.288,10.257,10.219,10.177,10.139,10.100,10.065,10.024,9.983,9.941,9.894,9.852,9.811,9.768,9.723,9.678,9.630,9.582,9.536,9.487,9.436,9.388,9.338,9.284,9.233,9.180,9.127,9.078,9.023,8.972,8.917,8.863,8.808],"parts":[{"n":10,"inside":0,"gap":[-0.206,-0.153,-0.059],"lower":100,"sd":[0.084,0.088,0.103,0.118]},{"n":28,"inside":15,"gap":[-0.208,-0.075,0.071],"lower":84,"sd":[0.555,0.376,0.454,0.522]},{"n":38,"inside":15,"gap":[-0.205,-0.095,0.027],"lower":94,"sd":[0.637,0.465,0.554,0.629]}]},{"temp":5,"ah":[0.17,0.33,0.50,0.67,0.83,1.00,1.17,1.33,1.50,1.67,1.83,2.00,2.17,2.33,2.50,2.67,2.83,3.00,3.17,3.33,3.50,3.67,3.83,4.00,4.17,4.33,4.50,4.67,4.83,5.00,5.17,5.33],"v":[10.268,10.242,10.212,10.175,10.134,10.089,10.041,9.989,9.937,9.881,9.821,9.766,9.706,9.643,9.583,9.520,9.453,9.386,9.315,9.245,9.174,9.107,9.040,8.973,8.902,8.835,8.769,8.698,8.623,8.556,8.482,8.408],"lo":[10.070,10.043,10.000,9.960,9.915,9.866,9.813,9.758,9.701,9.647,9.585,9.529,9.472,9.418,9.362,9.308,9.253,9.194,9.138,9.079,9.013,8.950,8.883,8.810,8.739,8.663,8.590,8.516,8.439,8.361,8.277,8.194],"mid":[10.188,10.159,10.117,10.078,10.034,9.989,9.938,9.887,9.835,9.785,9.727,9.675,9.621,9.570,9.518,9.469,9.418,9.362,9.309,9.254,9.195,9.138,9.081,9.017,8.955,8.890,8.826,8.761,8.694,8.625,8.551,8.479],"hi":[10.245,10.212,10.168,10.127,10.083,10.038,9.991,9.945,9.898,9.856,9.803,9.758,9.712,9.670,9.626,9.585,9.544,9.498,9.455,9.411,9.363,9.318,9.271,9.219,9.170,9.118,9.069,9.021,8.969,8.917,8.860,8.806],"parts":[{"n":10,"inside":0,"gap":[-0.216,-0.096,-0.045],"lower":100,"sd":[0.133,0.115,0.138,0.157]},{"n":22,"inside":20,"gap":[-0.187,0.005,0.184],"lower":48,"sd":[0.440,0.299,0.380,0.447]},{"n":32,"inside":20,"gap":[-0.189,-0.027,0.109],"lower":63,"sd":[0.584,0.417,0.514,0.593]}]},{"temp":-5,"ah":[0.17,0.33,0.50,0.67,0.83,1.00,1.17,1.33,1.50,1.67,1.83,2.00,2.17,2.33,2.50,2.67,2.83,3.00,3.17,3.33,3.50,3.67,3.83],"v":[9.974,9.933,9.877,9.821,9.758,9.695,9.628,9.561,9.490,9.420,9.349,9.274,9.204,9.126,9.051,8.977,8.899,8.824,8.742,8.664,8.582,8.501,8.419],"lo":[9.447,9.408,9.357,9.305,9.248,9.190,9.133,9.068,9.003,8.937,8.870,8.795,8.726,8.655,8.578,8.502,8.425,8.340,8.253,8.168,8.075,7.982,7.881],"mid":[9.742,9.712,9.670,9.626,9.578,9.533,9.482,9.424,9.370,9.314,9.258,9.195,9.134,9.071,9.007,8.943,8.873,8.805,8.730,8.659,8.582,8.507,8.426],"hi":[9.957,9.927,9.886,9.846,9.802,9.762,9.716,9.666,9.618,9.572,9.522,9.471,9.421,9.375,9.323,9.272,9.218,9.166,9.109,9.054,8.995,8.938,8.876],"parts":[{"n":10,"inside":8,"gap":[-0.507,-0.171,0.058],"lower":92,"sd":[0.190,0.111,0.149,0.179]},{"n":13,"inside":13,"gap":[-0.483,-0.032,0.318],"lower":57,"sd":[0.302,0.194,0.267,0.335]},{"n":23,"inside":21,"gap":[-0.490,-0.091,0.196],"lower":72,"sd":[0.488,0.305,0.411,0.506]}]},{"temp":-15,"ah":[0.17,0.33,0.50,0.67,0.83,1.00,1.17,1.33,1.50,1.67],"v":[9.189,9.107,9.025,8.936,8.847,8.757,8.668,8.579,8.489,8.400],"lo":[9.055,9.024,8.979,8.927,8.866,8.798,8.733,8.658,8.576,8.486],"mid":[9.128,9.088,9.034,8.973,8.906,8.833,8.762,8.681,8.602,8.525],"hi":[9.275,9.244,9.202,9.156,9.097,9.040,8.991,8.928,8.875,8.822],"parts":[{"n":10,"inside":4,"gap":[0.027,0.053,0.251],"lower":0,"sd":[0.267,0.132,0.207,0.240]},null,{"n":10,"inside":4,"gap":[0.027,0.053,0.251],"lower":0,"sd":[0.267,0.132,0.207,0.240]}]}],"before":[{"parts":[{"n":10,"inside":4,"gap":[-0.086,-0.066,-0.044],"lower":100,"sd":[0.078,0.032,0.063,0.089]},{"n":37,"inside":8,"gap":[0.100,0.226,0.608],"lower":0,"sd":[0.534,0.173,0.355,0.424]},{"n":47,"inside":12,"gap":[0.064,0.164,0.466],"lower":0,"sd":[0.609,0.188,0.412,0.492]}]},{"parts":[{"n":10,"inside":0,"gap":[-0.790,-0.760,-0.731],"lower":100,"sd":[0.084,0.010,0.039,0.074]},{"n":28,"inside":14,"gap":[-0.507,-0.362,0.070],"lower":89,"sd":[0.555,0.106,0.303,0.372]},{"n":38,"inside":14,"gap":[-0.574,-0.467,-0.148],"lower":100,"sd":[0.637,0.107,0.358,0.445]}]},{"parts":[{"n":10,"inside":0,"gap":[-1.540,-1.504,-1.454],"lower":100,"sd":[0.133,0.018,0.048,0.101]},{"n":22,"inside":4,"gap":[-1.252,-1.047,-0.491],"lower":100,"sd":[0.440,0.017,0.249,0.327]},{"n":32,"inside":4,"gap":[-1.337,-1.190,-0.799],"lower":100,"sd":[0.584,0.029,0.316,0.428]}]},{"parts":[{"n":10,"inside":0,"gap":[-2.691,-2.599,-2.501],"lower":100,"sd":[0.190,0.027,0.077,0.118]},{"n":13,"inside":0,"gap":[-2.415,-2.073,-1.427],"lower":100,"sd":[0.302,0.014,0.161,0.239]},{"n":23,"inside":0,"gap":[-2.529,-2.297,-1.907],"lower":100,"sd":[0.488,0.062,0.197,0.342]}]},{"parts":[{"n":10,"inside":0,"gap":[-3.872,-3.641,-3.407],"lower":100,"sd":[0.267,0.044,0.117,0.253]},null,{"n":10,"inside":0,"gap":[-3.872,-3.641,-3.407],"lower":100,"sd":[0.267,0.044,0.117,0.253]}]}],"groups":[[13,30],[57,59],[36,61]],"width":[[0.20,0.18,0.14,0.19,0.33],[0.07,0.02,0.11,0.43,0.04],[0.00,0.01,0.02,0.03,0.02],[0.00,0.00,0.00,0.00,0.01]],"missing":[0.0,0.4,2.5,8.3,12.0],"published":[145,0.27],"ifright":[0.14,1.02,-0.21]};
+
+// 係数を合わせるのに使った気温 (℃)。残りの2つは確かめ用
+const FIT_TEMPS = [25, 5, -15];
+// まとめ parts の並び。Rustの PARTS と同じ
+const NEAR_FULL = 0, ALL = 2; // 1は「使い進んだあと」
+
+// ===== 小さな道具 =====
+const $ = id => document.getElementById(id);
+const fixed = (x, digits) => x.toFixed(digits).replace("-", "−");
+const degrees = t => `${fixed(t, 0)}℃`;
+const isFit = t => FIT_TEMPS.includes(t);
+// 差の数字。プラスにも符号をつける
+const signed = x => (x > 0 ? "+" : "") + fixed(x, 2);
+// 差を「0.15V低い」のように言う
+const gapText = x => `${Math.abs(x).toFixed(2)}V${x < 0 ? "低い" : "高い"}`;
+
+// ボタンを並べ、押されたら何番目かを渡す
+function makeChips(id, names, onPick){
+  $(id).innerHTML = names.map(n => `<button type="button">${n}</button>`).join("");
+  [...$(id).children].forEach((b, i) => b.onclick = () => onPick(i));
+}
+const markChip = (id, picked) =>
+  [...$(id).children].forEach((b, i) => b.setAttribute("aria-pressed", i === picked));
+
+// 横の図の道具。low〜high の値を、図の中の位置（%）に直す
+function makeScale(low, high){
+  const at = x => (x - low) / (high - low) * 100;
+  return {
+    left: x => `left:${at(x).toFixed(1)}%`,
+    between: (a, b) => `left:${at(a).toFixed(1)}%;width:${(at(b) - at(a)).toFixed(1)}%`,
+    // 下の目盛り
+    ticks: (values, text) => `<div class="row scale"><span></span><div class="track">${
+      values.map(v => `<span style="left:${at(v).toFixed(1)}%">${text(v)}</span>`).join("")}</div><span></span></div>`,
+  };
+}
+// 1行分。左に気温、まん中に図、右に数字
+const row = (temp, track, value) =>
+  `<div class="row"><span>${degrees(temp)}<small>${isFit(temp) ? "使った" : "使っていない"}</small></span><div class="track">${track}</div><b>${value}</b></div>`;
+
+// ===== 結論: 気温ごとの、平均の差 =====
+const GAP_NOTES = [
+  "丸は2000通りの真ん中です。2〜11回目の平均で、どの気温も残量がほぼ同じところを比べています。",
+  "12回目以降の平均です。15℃以下では差が小さくなり、どの気温でも幅が0をまたぎます。−15℃は、11回目までしか3秒流せていません。",
+];
+makeChips("gap-chips", ["満充電の近く", "使い進んだあと"], drawGap);
+
+function drawGap(part){
+  markChip("gap-chips", part);
+  const s = makeScale(-0.6, 0.4);
+  $("gap-rows").innerHTML = DATA.now.filter(c => c.parts[part]).map(c => {
+    const [low, middle, high] = c.parts[part].gap;
+    return row(c.temp,
+      `<i class="range" style="${s.between(low, high)}"></i><i class="zero" style="${s.left(0)}"></i>
+       <i class="dot${isFit(c.temp) ? "" : " open"}" style="${s.left(middle)}"></i>`,
+      `${gapText(middle)}<small>${signed(low)}〜${signed(high)}</small>`);
+  }).join("") + s.ticks([-0.6, -0.3, 0, 0.3], v => v === 0 ? "0V" : fixed(v, 1));
+  $("gap-note").textContent = GAP_NOTES[part];
+}
+
+// ===== 割合: 95%の幅に入った回数 =====
+{
+  const s = makeScale(0, 100), share = p => p.inside / p.n * 100;
+  $("inside-rows").innerHTML = DATA.now.map((c, i) => {
+    const now = c.parts[ALL], before = DATA.before[i].parts[ALL];
+    return row(c.temp,
+      `<i class="bar1" style="width:${share(now).toFixed(1)}%"></i><i class="bar2" style="width:${share(before).toFixed(1)}%"></i>
+       <i class="goal" style="${s.left(95)}"></i>`,
+      `${now.inside}／${now.n}<small>前 ${before.inside}／${before.n}</small>`);
+  }).join("") + s.ticks([0, 50, 100], v => `${v}%`);
+
+  const names = ["合わせに使った30回", "同じ気温の、12回目以降", "使っていない15℃と−5℃"];
+  $("group-table").innerHTML = "<thead><tr><th>測定</th><th>幅に入った</th><th>割合</th></tr></thead><tbody>"
+    + DATA.groups.map(([inside, n], i) =>
+        `<tr><td>${names[i]}</td><td>${inside}／${n}回</td><td>${Math.round(inside / n * 100)}%</td></tr>`).join("")
+    + "</tbody>";
+}
+
+// ===== 1回ごと: 計算の幅と、実測の点 =====
+let eachTemp = 1, readEach = null; // 最初は15℃（外れがはっきりしている、合わせに使っていない気温）
+makeChips("each-chips", DATA.now.map(c => degrees(c.temp)), i => { eachTemp = i; drawEach(); });
+const isInside = (c, i) => c.lo[i] <= c.v[i] && c.v[i] <= c.hi[i];
+
+function drawEach(){
+  const c = DATA.now[eachTemp], svg = $("each-chart"), n = c.ah.length, all = c.parts[ALL];
+  markChip("each-chips", eachTemp);
+  $("each-title").textContent = `${degrees(c.temp)}: ${all.n}回中${all.inside}回が幅に入った`;
+  $("each-note").textContent =
+    `${isFit(c.temp) ? "係数を合わせるのに使ったのは、このうち2〜11回目です。" : "係数を合わせるのに使っていない気温です。"}200Aを3秒流しては5分休む、のくり返しで、右へ行くほど電池が減っています。`;
+  // 図を見られない人のために、8行ほど抜き出して表にする
+  const rows = [...new Set([0, .15, .3, .45, .6, .75, .9, 1].map(q => Math.round(q * (n - 1))))];
+  $("each-table").innerHTML = "<thead><tr><th>使った量</th><th>実測（V）</th><th>計算の幅（V）</th></tr></thead><tbody>"
+    + rows.map(i => `<tr><td>${c.ah[i].toFixed(1)}Ah</td><td>${c.v[i].toFixed(2)}</td><td>${c.lo[i].toFixed(2)}〜${c.hi[i].toFixed(2)}</td></tr>`).join("") + "</tbody>";
+
+  const width = svg.clientWidth, height = svg.clientHeight;
+  if(!width) return; // 隠れているタブでは幅が0。開いたときに描き直す
+  // 気温を切りかえて見比べられるよう、縦と横の範囲は5つとも同じにする
+  const left = 36, right = width - 10, top = 26, bottom = height - 40;
+  const X = ah => left + ah / 8 * (right - left), Y = v => bottom - (v - 7.5) / 3.5 * (bottom - top);
+  const line = values => values.map((v, i) => `${X(c.ah[i]).toFixed(1)} ${Y(v).toFixed(1)}`);
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.innerHTML = [8, 9, 10, 11].map(v =>
+      `<line class="grid" x1="${left}" x2="${right}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${left - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join("")
+    + [0, 2, 4, 6, 8].map(ah => `<text x="${X(ah)}" y="${bottom + 18}" text-anchor="middle">${ah}</text>`).join("")
+    + `<text x="4" y="13">3秒後の電圧（V）</text><text x="${right}" y="${height - 4}" text-anchor="end">それまでに使った量（Ah）</text>`
+    + `<path class="wide" d="M${line(c.hi).join("L")}L${line(c.lo).reverse().join("L")}Z"/><path class="mid" d="M${line(c.mid).join("L")}"/>`
+    + c.v.map((v, i) => isInside(c, i)
+        ? `<circle cx="${X(c.ah[i])}" cy="${Y(v)}" r="3.5" style="fill:var(--fg)"/>`
+        : `<circle cx="${X(c.ah[i])}" cy="${Y(v)}" r="3.5" stroke-width="2" style="fill:var(--bg);stroke:var(--before)"/>`).join("")
+    + `<g class="cursor"></g>`;
+
+  // 指やマウスの横の位置から、いちばん近い回の値を読む
+  readEach = px => {
+    const ah = (px - left) / (right - left) * 8;
+    let i = 0;
+    c.ah.forEach((value, k) => { if(Math.abs(value - ah) < Math.abs(c.ah[i] - ah)) i = k; });
+    svg.querySelector(".cursor").innerHTML =
+      `<line x1="${X(c.ah[i])}" x2="${X(c.ah[i])}" y1="${top}" y2="${bottom}" stroke="var(--muted)"/>`;
+    $("each-read").innerHTML = `<span>${i + 2}回目<b>${c.ah[i].toFixed(1)}Ah</b></span><span>実測<b>${c.v[i].toFixed(2)}V</b></span>`
+      + `<span>計算の幅<b>${c.lo[i].toFixed(2)}〜${c.hi[i].toFixed(2)}</b></span>`;
+  };
+  readEach(X(1));
+}
+for(const type of ["pointerdown", "pointermove"])
+  $("each-chart").addEventListener(type, e => readEach?.(e.clientX - $("each-chart").getBoundingClientRect().left));
+
+// ===== ばらつき =====
+{
+  const s = makeScale(0, 0.8);
+  $("sd-rows").innerHTML = DATA.now.map(c => {
+    const [measured, low, middle, high] = c.parts[ALL].sd;
+    return row(c.temp,
+      `<i class="range" style="${s.between(low, high)}"></i><i class="dot${isFit(c.temp) ? "" : " open"}" style="${s.left(middle)}"></i><i class="mark" style="${s.left(measured)}"></i>`,
+      `${measured.toFixed(2)}V<small>計算 ${middle.toFixed(2)}V</small>`);
+  }).join("") + s.ticks([0, 0.4, 0.8], v => v ? `${v.toFixed(1)}V` : "0");
+}
+
+// ===== 前提 =====
+$("missing-text").textContent = "計算どおり〜最大で" + DATA.now.slice(1).map((c, i) =>
+  `${degrees(c.temp)}は${DATA.missing[i + 1].toFixed(1)}%`).join("、") + "少ない";
+$("width-table").innerHTML = `<thead><tr><th></th>${DATA.now.map(c => `<th>${degrees(c.temp)}</th>`).join("")}</tr></thead><tbody>`
+  + ["係数", "残量", "液の温度", "容量"].map((name, i) =>
+      `<tr><td>${name}</td>${DATA.width[i].map((w, k) => {
+        const widest = w === Math.max(...DATA.width.map(widths => widths[k])); // その気温で、いちばん効くもの
+        return `<td>${widest ? `<b>${w.toFixed(2)}</b>` : w.toFixed(2)}</td>`;
+      }).join("")}</tr>`).join("") + "</tbody>";
+
+// ===== タブの切りかえ =====
+// 開いているタブは、アドレスの # で決める。戻るボタンで前のタブに戻れて、タブごとのリンクも送れる
+const VIEWS = ["gap", "inside", "each", "sd", "basis"];
+function showView(){
+  const wanted = location.hash.slice(1), view = VIEWS.includes(wanted) ? wanted : VIEWS[0];
+  for(const v of VIEWS) $(`view-${v}`).hidden = v !== view;
+  for(const a of $("tabs").children){
+    if(a.hash === `#${view}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  scrollTo(0, 0);
+  drawEach();
+}
+addEventListener("hashchange", showView);
+// 画面の幅が変わったら描き直す。隠れていた図が出たときも、幅が0から変わるのでここで描かれる
+new ResizeObserver(drawEach).observe($("each-chart"));
+
+// ===== 表示の切替（端末／ライト／ダーク） =====
+document.querySelectorAll("[data-theme-btn]").forEach(b => b.onclick = () => {
+  const mode = b.dataset.themeBtn, root = document.documentElement;
+  if(mode === "auto") delete root.dataset.theme; else root.dataset.theme = mode;
+  document.querySelectorAll("[data-theme-btn]").forEach(x => x.classList.toggle("active", x === b));
+});
+
+drawGap(NEAR_FULL);
+showView();
+</script>
+</body>
+</html>
