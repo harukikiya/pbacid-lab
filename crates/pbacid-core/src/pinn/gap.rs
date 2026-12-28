@@ -199,9 +199,13 @@ impl Clock {
 
 // ---------------------------------------------------------------- 普通の解き方
 
-/// マスに分けて解いた `G` の表。横は時計 `s`。
+/// マスに分けて解いた `G` の表。横は時計 `s`。**PINNの答え合わせに使う正解。**
 ///
-/// PINNの答え合わせの相手であり、普通の合わせ方（[`super::search`]）の中身でもある。
+/// PINNと同じ式を、別の方法で解いたもの。PINNには見せない。正解と呼べるのは、マスと刻みを
+/// 十分に細かくしてあるから。さらにマスを8倍、時計の刻みを10倍細かくしても、値は最大値の
+/// 0.1%ほどしか変わらない（テスト `finer_cells_change_almost_nothing`）。
+///
+/// 普通の合わせ方（[`super::search`]）でも、この表を使う。
 #[derive(Debug, Clone)]
 pub struct Table {
     clock: Vec<f64>,
@@ -217,6 +221,8 @@ pub struct Table {
 pub const SETTLED: f64 = 4.0;
 /// 1マスの幅の上限。層ごとに、これより細かい等分にする。
 const CELL: f64 = 1.0 / 80.0;
+/// 時計の1歩。進んだ分に対する割合と、始めのいちばん小さい歩幅。
+const STRIDE: (f64, f64) = (0.02, 1e-5);
 
 impl Table {
     /// 時計が `until` になるまで解く。
@@ -231,12 +237,15 @@ impl Table {
     /// つながっているのは、となりのマスどうしだけ。だから、左から順に文字を1つずつ消し、
     /// 右から順に答えを出せば（トーマス法）、マスの数に比例する手間で解ける。
     /// [`crate::diffusion`] の陽解法と違い、刻みを大きくしても発散しない。
-    pub fn solve(until: f64) -> Self {
+    pub fn solve(until: f64) -> Self { Self::solve_with(until, CELL, STRIDE) }
+
+    /// [`Table::solve`] の、マスの幅と時計の歩幅を選べる版。
+    fn solve_with(until: f64, cell: f64, stride: (f64, f64)) -> Self {
         // マスの境目を、層の境目にちょうど合わせる
         let width: Vec<f64> = widths()
             .iter()
             .flat_map(|w| {
-                let n = (w / CELL).ceil() as usize;
+                let n = (w / cell).ceil() as usize;
                 std::iter::repeat_n(w / n as f64, n)
             })
             .collect();
@@ -262,8 +271,8 @@ impl Table {
         let mut s = 0.0;
         let (mut clock, mut plate, mut middle) = (vec![0.0], vec![0.0], vec![0.0]);
         while s < until {
-            // 始めは細かく、あとは進んだ分の2%ずつ。変化が遅くなるのに合わせて広げる
-            let ds = (0.02 * s).max(1e-5).min(until - s);
+            // 始めは細かく、あとは進んだ分に比例させる。変化が遅くなるのに合わせて広げる
+            let ds = (stride.0 * s).max(stride.1).min(until - s);
             let mut next = vec![0.0; n];
             let mut upper = vec![0.0; n];
             for i in 0..n {
@@ -292,6 +301,13 @@ impl Table {
 
     /// 時計が `s` のときの、セパレーターの真ん中の `G`。
     pub fn at_middle(&self, s: f64) -> f64 { self.read(&self.middle, s) }
+
+    /// 最後まで進めたときの、場所 `z` の `G`。マスの中心の間は直線でつなぐ。
+    pub fn last_at(&self, z: f64) -> f64 {
+        let i = self.last.partition_point(|p| p.0 < z).clamp(1, self.last.len() - 1);
+        let ((z0, g0), (z1, g1)) = (self.last[i - 1], self.last[i]);
+        g0 + (g1 - g0) * ((z - z0) / (z1 - z0)).clamp(0.0, 1.0)
+    }
 
     /// 表を読む。間は直線でつなぐ。表より先は最後の値。
     fn read(&self, column: &[f64], s: f64) -> f64 {
@@ -328,8 +344,7 @@ mod tests {
         };
         let sum: f64 = (0..t.last.len()).map(|i| hold_and_use(t.last[i].0).0 * t.last[i].1 * width(i)).sum();
         assert!(sum.abs() < 2e-4, "{sum}");
-        let at = |z: f64| t.last.iter().min_by(|a, b| (a.0 - z).abs().total_cmp(&(b.0 - z).abs())).unwrap().1;
-        assert!(at(1.0) > 0.0 && at(0.45) < 0.0);
+        assert!(t.last_at(1.0) > 0.0 && t.last_at(0.45) < 0.0);
     }
 
     #[test]
@@ -342,6 +357,20 @@ mod tests {
         let bend = (p.1 - 2.0 * q.1 + r.1) / (q.0 - p.0).powi(2);
         let (phi, f) = hold_and_use(q.0);
         assert!((bend - (phi - f)).abs() < 1e-3, "{bend} {}", phi - f);
+    }
+
+    #[test]
+    fn finer_cells_change_almost_nothing() {
+        // 1分、5分、1時間にあたる時計（文献の拡散係数のとき）で、5か所を比べる
+        for s in [0.0094, 0.047, 0.57] {
+            let usual = Table::solve(s);
+            let fine = Table::solve_with(s, CELL / 8.0, (STRIDE.0 / 10.0, STRIDE.1 / 10.0));
+            let largest = fine.last.iter().map(|p| p.1.abs()).fold(0.0, f64::max);
+            for z in [0.0, 0.2, 0.45, 0.7, 1.0] {
+                let change = (usual.last_at(z) - fine.last_at(z)).abs() / largest;
+                assert!(change < 0.003, "s={s} z={z}: {change}");
+            }
+        }
     }
 
     #[test]
