@@ -68,7 +68,7 @@ cargo run --example measured     # CLIデモ（実測とのずれと、合わせ
 cargo run --example measured_page  # web/measured.html に埋める数字を1行で書き出す
 cargo run --release --example spread  # 条件を2000通り振った、始動の実測との比べの表
 cargo run --release --example spread_page  # web/spread.html に埋める数字を1行で書き出す
-cargo run --release --example pinn  # PINNと普通の合わせ方を比べる（20秒ほど）
+cargo run --release --example pinn  # PINNの答えを、正解と並べて表示する（20秒ほど）
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
 
@@ -101,7 +101,7 @@ rustup target add wasm32-unknown-unknown
    最後に `measured/spread.rs` で、分からない条件を振って、外れが条件のせいか式のせいかを
    見分ける。結果の図は `web/spread.html`
 10. `crates/pbacid-core/src/pinn/` — ニューラルネットを、微分から学習まで外部の道具なしで
-    書いたもの。`mod.rs` の先頭に、結論と読む順番がある。`gap.rs`（式と普通の解き方）を
+    書いたもの。`mod.rs` の先頭に、何が正解かの表と読む順番がある。`gap.rs`（式と正解の作り方）を
     写してから `net.rs`、`train.rs` へ進むと、PINNが何を肩代わりしているかが見える
 11. 発展課題（下記TODO）から1つ選んで実装する
 
