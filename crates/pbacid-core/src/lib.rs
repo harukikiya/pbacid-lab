@@ -68,4 +68,5 @@ pub mod estimate;
 pub mod fleet;
 pub mod measured;
 pub mod patterns;
+pub mod pinn;
 pub mod volume;
