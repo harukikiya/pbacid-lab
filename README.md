@@ -32,8 +32,10 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/estimate/       残量の推定くらべ（app の見方3の参照実装）
   src/measured.rs     公開データに合わせた係数の組と、実測とのずれ
   src/measured/crank.rs  始動の200Aと気温の効きを、実測に合わせる
+  src/measured/rated.rs  寒さの式を、始動用36機種の公称値で確かめる
   src/measured/page.rs   web/measured.html に埋める数字を作る
   data/               公開データの抜き書き（出典とライセンスは data/README.md）
+  src/acid.rs         硫酸の抵抗率と気温（寒さの式の土台になる、1934年の測定）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
   examples/           CLIデモ（クランキング→OCV収束、推定器の調整など）
@@ -92,9 +94,14 @@ rustup target add wasm32-unknown-unknown
 ### 前提（事実）
 
 - 対象は車載12V系（6セル）。電圧表示は12V系基本、セル単体値併記。
-- 教育用モデル。既定の係数は典型オーダーで実測値ではない。拡散は無次元スケーリング。
-- 実測に合わせた係数は `measured.rs` に別の組として置く。既定値とは混ぜない。使うのは
-  `web/measured.html` だけで、ほかの画面はどれも既定値で計算する。
+- 教育用モデル。既定の係数の大きさは典型オーダーで、実測値ではない。拡散は無次元スケーリング。
+- 電池ごとに実測へ合わせた係数は、`measured.rs` に別の組として置く。既定値とは混ぜない。
+  既定に取り入れたのは、大きさによらない形だけ（寒さで何倍になるか、分極がどの電流から鈍るか）。
+- 寒さの式を使う所は3か所ある。Rustの `cell.rs` と、`web/simulator.html`、`web/patterns.html` の
+  JS（`acidRatio`）。分極の `asinh` も同じ。変えるときは3か所そろえる。`app/` は係数を
+  Rustから受け取るので、WGSLの式の形だけをそろえる。
+- 低温での充電の入りにくさ（`short_trips.rs` の `COLD_CHARGE_PER_C`、1℃あたり0.034）は、抵抗とは
+  別の仮定として残した。始動の測定は、充電については何も言わないため。
 - `web/measured.html` は、Rustで計算した数字を描くだけ。式は書かず、数字は
   `measured_page` の出力で置きかえる。ずれたらテストが失敗する。
 - Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
@@ -122,9 +129,8 @@ rustup target add wasm32-unknown-unknown
 2. 拡散グリッドの勾配指標と緩和時定数τの連動（`set_relaxation_tau_s` は用意済み）。
 3. WebGPU側で成層化もコンピュート化（現状は拡散のみGPU、成層化はJS）。
 4. 実測データとの比較: `measured.rs` に、密閉型17Ahの放電と休止、車載AGM 92Ahの抵抗の表、
-   始動用15Ahの200A・3秒を入れた。残りは、本体の気温の傾き（0.034）を見直すかどうかと、
-   電流が増えるほど伸びが鈍る分極の式。気温の傾きは `patterns.html` と `simulator.html` の
-   JSにも同じ数があるので、変えるなら3か所そろえる。
+   始動用15Ahの200A・3秒、36機種の公称値を入れ、寒さと分極の式を直した。残りは、−15℃より
+   下の測定、45Ah級の測定、残量で抵抗が増える式（実測は50%までほとんど変わらない）、充電の測定。
 5. サルフェーションと容量劣化: `patterns/sulfation.rs` に簡易モデルを入れた。
    残りは、硬くなる時定数を実測に合わせること、放置と走行の計算に組み込むこと。
 6. セル間ばらつき: `patterns/weak_cell.rs` に放電側を入れた。
