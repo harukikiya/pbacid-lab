@@ -37,7 +37,9 @@ export async function startEstimateView(core: Core, device: GPUDevice | null) {
   let axes: [number, number] = [0, 1]; // 横軸と縦軸の、ずれの番号
   // CPUだけのときは数を減らす。1台の計算が重いので、6万台では何十秒も待つことになる
   let size = device ? 256 : 48;
-  let gpu: RaceGpu | null = null;
+  // .wgsl の翻訳に失敗したら始めに分かるよう、計算の係だけは先に作る
+  let gpu = device && await RaceGpu.create(device, size);
+  if (gpu) renderer!.show(gpu);
   const onCpu: Float32Array[] = []; // CPUで計算した、日ごとの結果
   let done = 0; // 何日目まで計算が終わったか
   let today = DAYS - 1; // 地図で見ている日（0から）
@@ -283,7 +285,14 @@ export async function startEstimateView(core: Core, device: GPUDevice | null) {
 
   let lastFrame = 0;
   let waited = 0;
+  let opened = false;
   function frame(now: number) {
+    // frame は、この見方が画面に出ているときだけ呼ばれる。計算は最初に開かれたときに始める。
+    // ページを開いてすぐに計算すると、終わるまで、ほかの見方とタブが動き出せない
+    if (!opened) {
+      opened = true;
+      void recalculate();
+    }
     waited += Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
     if (playing && waited > 0.5) { // 1秒に2日
@@ -306,7 +315,6 @@ export async function startEstimateView(core: Core, device: GPUDevice | null) {
   }
 
   showAxes();
-  await recalculate();
   new ResizeObserver(showOne).observe($("race-chart"));
   return { frame, recolor: () => { colors = readColors(); redraw = true; } };
 }
