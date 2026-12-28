@@ -57,6 +57,7 @@ use crate::cell::{Battery, BatteryParams};
 
 pub mod crank;
 pub mod page;
+pub mod rated;
 
 /// 実測データの本文。出典と間引き方は `data/README.md`。始動の分は [`crank::PULSES`]。
 pub mod data {
