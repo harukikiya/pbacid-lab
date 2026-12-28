@@ -1,9 +1,40 @@
 //! 公開された実測データに合わせた係数の組と、実測との突き合わせ。
 //!
 //! 本体の既定値 [`BatteryParams::automotive_12v`] は、典型的な値を置いたもの。ここには、
-//! 出典のある測定から求めた係数 [`vrla_17ah`] を**別の組として**置く。既定値は変えていない。
+//! 出典のある測定から求めた係数を**別の組として**置く。既定値は変えていない。
 //!
-//! 実測と同じ電流を [`Battery`] に流し、端子電圧のずれを測る。データの出典は `data/README.md`。
+//! | 係数の組 | 電池 | 合う範囲 |
+//! |---|---|---|
+//! | [`vrla_17ah`] | 密閉型 17Ah（太陽光の家庭用） | 0.5〜1.5Aの放電と、そのあとの休止。2.5A以上は既定値より悪い |
+//! | [`agm_92ah_crank`] | 車載AGM 92Ah | 100A前後を10秒まで。残量50〜80% |
+//!
+//! 2つに分けたのは、**同じ式のまま両方には合わせられない**ため。式は分極を「電流×抵抗」と
+//! するが、実測の分極は電流ほどには増えない。92Ahの表では、5Aのとき約7.4mΩ、100Aのとき
+//! 約2.5mΩで、3分の1になる（テスト `polarization_does_not_grow_like_the_current`）。
+//!
+//! ## 今の式で足りないところ
+//!
+//! 係数を動かしても残るずれは、式の形から来ている。
+//!
+//! - 分極が電流に比例する（上の段落）。始動と小さい電流を1組で表せない。
+//! - オーム抵抗が残量の2乗で増える。残量50%で1.38倍になるが、実測は2種とも1.1倍以下で、
+//!   増えるのは空に近づいてから（`data/` の `ohmic_mohm` と `r_s_mohm`）。
+//! - OCVが直線。実測は少しS字で、空の手前で急に落ちる。直線とのずれは最大0.12V。
+//! - Peukertの補正が残量そのものを余計に減らす。0.5〜3Aでは、そのような減り方は見えない。
+//!
+//! ## このデータから決まらない係数
+//!
+//! 次の係数は、使ったデータに手がかりがない。既定値のまま残してあり、実測に基づかない。
+//!
+//! - 気温の効き（[`crate::cell::Battery::internal_resistance_ohm`] の中の 0.034）
+//! - 充電効率、自己放電、サルフェーション、成層化
+//! - [`agm_92ah_crank`] のOCV、Peukert指数、分の単位の分極
+//!
+//! ## 読む順番
+//!
+//! [`Sample`] と [`parse`]（データの形）→ [`replay`]（実測の電流を流し直す）→
+//! [`rms_error_v`]（ずれの測り方）→ [`fit_ocv`]・[`fit_polarization`]（係数の求め方）→ 係数の組。
+//! 動かすのは `cargo run --example measured`。
 
 use crate::cell::{Battery, BatteryParams};
 
@@ -357,6 +388,98 @@ pub fn fitted_vrla_17ah() -> BatteryParams {
     fit_polarization(&known, &parse(data::GITT_BATTERY2))
 }
 
+/// 車載AGM 12V 92Ah。100A前後を10秒まで流すときの係数。
+///
+/// 求め方は [`fitted_agm_92ah_crank`]。論文の付録の表（100Aの4行）を、本体の式に当てはめた。
+///
+/// - 波形ではなく表に合わせたので、確かめに使える別のデータがない。
+/// - OCVは表にないので既定値のまま。電圧の**下がり幅**だけを見ること。
+/// - 遅い分極は時定数が約9秒。10秒のパルスから出した値で、既定値の900秒とは別の現象。
+///   止めてから数十分の戻りは計算できない。
+pub fn agm_92ah_crank() -> BatteryParams {
+    BatteryParams {
+        capacity_ah: 92.0,
+        resistance_base_ohm: 0.0036,
+        polarization_fast_resistance_ohm: 0.0015,
+        polarization_fast_tau_s: 1.1,
+        polarization_resistance_ohm: 0.0010,
+        relaxation_tau_s: 8.9,
+        ..BatteryParams::automotive_12v()
+    }
+}
+
+/// [`agm_92ah_crank`] の値を、論文の表から計算し直す。
+pub fn fitted_agm_92ah_crank() -> BatteryParams {
+    let rows: Vec<PulseRow> = pulse_rows().into_iter().filter(|r| r.current_a == 100.0).collect();
+    let mean = |f: fn(&PulseRow) -> f64| rows.iter().map(f).sum::<f64>() / rows.len() as f64;
+    BatteryParams {
+        capacity_ah: 92.0,
+        resistance_base_ohm: fit_ohmic(rows.iter().map(|r| (r.soc, r.ohmic_ohm))),
+        polarization_fast_resistance_ohm: mean(|r| r.short_ohm),
+        polarization_fast_tau_s: mean(|r| r.short_tau_s),
+        polarization_resistance_ohm: mean(|r| r.long_ohm),
+        relaxation_tau_s: mean(|r| r.long_tau_s),
+        ..BatteryParams::automotive_12v()
+    }
+}
+
+/// 論文の表の1行（放電側）。
+#[derive(Debug, Clone, Copy)]
+pub struct PulseRow {
+    /// パルスの電流 (A)。
+    pub current_a: f64,
+    /// 残量（0〜1）。
+    pub soc: f64,
+    /// オーム抵抗 (Ω)。
+    pub ohmic_ohm: f64,
+    /// 短い側の分極の抵抗 (Ω)。
+    pub short_ohm: f64,
+    /// 長い側の分極の抵抗 (Ω)。
+    pub long_ohm: f64,
+    /// 短い側の時定数 (秒)。抵抗×容量。
+    pub short_tau_s: f64,
+    /// 長い側の時定数 (秒)。
+    pub long_tau_s: f64,
+}
+
+impl PulseRow {
+    /// `seconds` 秒流したときの電圧の下がり幅 (V)。
+    pub fn drop_v(&self, seconds: f64) -> f64 {
+        let grown = |ohm: f64, tau: f64| ohm * (1.0 - (-seconds / tau).exp());
+        self.current_a
+            * (self.ohmic_ohm
+                + grown(self.short_ohm, self.short_tau_s)
+                + grown(self.long_ohm, self.long_tau_s))
+    }
+}
+
+/// 論文の表を読む。mΩはΩに直す。
+pub fn pulse_rows() -> Vec<PulseRow> {
+    table(data::EPA_DISCHARGE)
+        .iter()
+        .map(|r| {
+            let (short_ohm, long_ohm) = (r[3] / 1000.0, r[4] / 1000.0);
+            PulseRow {
+                current_a: r[0],
+                soc: r[1] / 100.0,
+                ohmic_ohm: r[2] / 1000.0,
+                short_ohm,
+                long_ohm,
+                short_tau_s: short_ohm * r[5],
+                long_tau_s: long_ohm * r[6],
+            }
+        })
+        .collect()
+}
+
+/// 係数の組 `params` で、残量 `soc` から `current_a` を `seconds` 秒流したときの下がり幅 (V)。
+pub fn pulse_drop_v(params: &BatteryParams, soc: f64, current_a: f64, seconds: f64) -> f64 {
+    let mut b = Battery::new(BatteryParams { initial_soc: soc, ..params.clone() });
+    b.step(current_a, seconds);
+    // 流したあとのOCVから測る。残量が減ってOCVが下がったぶんは、下がり幅に数えない
+    b.ocv_v() - b.terminal_voltage_v(current_a)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +507,7 @@ mod tests {
             assert!(parse(csv).windows(2).all(|w| w[1].t_s > w[0].t_s));
         }
         assert_eq!(constant_current_runs().len(), 7);
+        assert_eq!(pulse_rows().len(), 20);
         // 間引いても、流れた電気の量は元のデータと同じ
         let ah = discharged_ah(&parse(data::GITT_BATTERY2));
         assert!((ah[ah.len() - 1] - VRLA_CAPACITY_AH).abs() < 0.01);
@@ -391,7 +515,10 @@ mod tests {
 
     #[test]
     fn written_values_match_the_fit() {
-        for (w, f) in [(vrla_17ah(), fitted_vrla_17ah())] {
+        for (w, f) in [
+            (vrla_17ah(), fitted_vrla_17ah()),
+            (agm_92ah_crank(), fitted_agm_92ah_crank()),
+        ] {
             close(w.specific_gravity_full, f.specific_gravity_full);
             close(w.specific_gravity_empty, f.specific_gravity_empty);
             close(w.resistance_base_ohm, f.resistance_base_ohm);
@@ -446,5 +573,29 @@ mod tests {
         // 既定値の1.20なら、電流を0.5Aから3Aにすると残量の減り方が1.4倍になるはず
         let k = peukert_from_runs(&constant_current_runs());
         assert!((0.93..1.03).contains(&k), "k={k}");
+    }
+
+    #[test]
+    fn polarization_does_not_grow_like_the_current() {
+        let ohm = |a: f64| {
+            let rows: Vec<PulseRow> =
+                pulse_rows().into_iter().filter(|r| r.current_a == a).collect();
+            rows.iter().map(|r| r.short_ohm + r.long_ohm).sum::<f64>() / rows.len() as f64
+        };
+        // 電圧が電流に比例するなら、抵抗は電流によらず同じになる
+        assert!(ohm(5.0) > 2.5 * ohm(100.0), "{} {}", ohm(5.0), ohm(100.0));
+    }
+
+    #[test]
+    fn crank_set_fits_100a_but_not_small_currents() {
+        for r in pulse_rows() {
+            let ratio = pulse_drop_v(&agm_92ah_crank(), r.soc, r.current_a, 10.0) / r.drop_v(10.0);
+            if r.current_a == 100.0 {
+                assert!((ratio - 1.0).abs() < 0.10, "{r:?}: {ratio}");
+            }
+            if r.current_a == 5.0 {
+                assert!(ratio < 0.70, "5Aでは小さく出すぎる: {ratio}");
+            }
+        }
     }
 }
