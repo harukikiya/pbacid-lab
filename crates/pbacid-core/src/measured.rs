@@ -1,23 +1,37 @@
 //! 公開された実測データに合わせた係数の組と、実測との突き合わせ。
 //!
 //! 本体の既定値 [`BatteryParams::automotive_12v`] は、典型的な値を置いたもの。ここには、
-//! 出典のある測定から求めた係数を**別の組として**置く。既定値は変えていない。
+//! 出典のある測定から求めた係数を**別の組として**置く。
 //!
 //! | 係数の組 | 電池 | 合う範囲 |
 //! |---|---|---|
-//! | [`vrla_17ah`] | 密閉型 17Ah（太陽光の家庭用） | 0.5〜1.5Aの放電と、そのあとの休止。2.5A以上は既定値より悪い |
-//! | [`agm_92ah_crank`] | 車載AGM 92Ah | 100A前後を10秒まで。残量50〜80% |
-//! | [`crank::sli_15ah_crank`] | 始動用 15Ah | 200Aを3秒。25〜−15℃、満充電の近く |
+//! | [`vrla_17ah`] | 密閉型 17Ah（太陽光の家庭用） | 0.5〜1.5Aの放電と、そのあとの休止。2A以上は低めに出る |
+//! | [`agm_92ah`] | 車載AGM 92Ah | 5〜100Aを10秒まで。残量50〜80% |
+//! | [`crank::sli_15ah_crank`] | 始動用 15Ah | 200Aを3秒。25〜−15℃ |
 //!
-//! 3つに分けたのは、**同じ式のまま全部には合わせられない**ため。式は分極を「電流×抵抗」と
-//! するが、実測の分極は電流ほどには増えない。92Ahの表では、5Aのとき約7.4mΩ、100Aのとき
-//! 約2.5mΩで、3分の1になる（テスト `polarization_does_not_grow_like_the_current`）。
+//! ## 分極は、電流ほどには増えない
+//!
+//! 前の本体の式は、分極を「電流×抵抗」としていた。92Ahの表では、電流を5Aから100Aへ20倍に
+//! しても、分極の電圧は6.8倍にしかならない（テスト `polarization_does_not_grow_like_the_current`）。そこで、伸びが鈍る式
+//! （[`BatteryParams::settled_polarization_v`]）に替えた。鈍り始める電流は、表の5Aと100A
+//! だけから決めた。間の10、25、50Aと、別の電池（17Ah）は確かめに使った。
+//!
+//! | 使っていない測定 | 比例の式 | 伸びが鈍る式 |
+//! |---|---|---|
+//! | 92Ah、10・25・50Aの下がり幅（残量の違う4行の平均） | 38・30・18%小さい | 2・4・4%小さい |
+//! | 17Ah、3.0Aの放電（ずれのRMS） | 261mV | 164mV |
+//! | 17Ah、2.5Aの放電 | 211mV | 151mV |
+//! | 17Ah、2.0Aの放電 | 122mV | 91mV |
+//! | 17Ah、1.5A以下の放電 | 27〜70mV | 27〜68mV |
+//!
+//! 鈍り始める電流を容量に比例させて（1Ahあたり0.125A）、92Ahから17Ahへ移しても、3Aのずれは
+//! 4割近く減った。残りは別の原因（下の節）と思われる。表の値はテスト
+//! `bent_polarization_helps_on_everything_unused` で確かめている。
 //!
 //! ## 今の式で足りないところ
 //!
 //! 係数を動かしても残るずれは、式の形から来ている。
 //!
-//! - 分極が電流に比例する（上の段落）。始動と小さい電流を1組で表せない。
 //! - オーム抵抗が残量の2乗で増える。残量50%で1.38倍になるが、実測は2種とも1.1倍以下で、
 //!   増えるのは空に近づいてから（`data/` の `ohmic_mohm` と `r_s_mohm`）。
 //! - OCVが直線。実測は少しS字で、空の手前で急に落ちる。直線とのずれは最大0.12V。
@@ -30,7 +44,7 @@
 //! 次の係数は、使ったデータに手がかりがない。既定値のまま残してあり、実測に基づかない。
 //!
 //! - 充電効率、自己放電、サルフェーション、成層化
-//! - [`agm_92ah_crank`] のOCV、Peukert指数、分の単位の分極
+//! - [`agm_92ah`] のOCV、Peukert指数、分の単位の分極
 //!
 //! ## 読む順番
 //!
@@ -181,6 +195,8 @@ pub fn automotive_scaled_to(capacity_ah: f64) -> BatteryParams {
     let k = p.capacity_ah / capacity_ah;
     BatteryParams {
         capacity_ah,
+        // 極板が半分なら、同じ電流でも1か所の忙しさは2倍。だから、鈍り始める電流は半分になる
+        polarization_knee_a: p.polarization_knee_a / k,
         resistance_base_ohm: p.resistance_base_ohm * k,
         polarization_fast_resistance_ohm: p.polarization_fast_resistance_ohm * k,
         polarization_resistance_ohm: p.polarization_resistance_ohm * k,
@@ -260,7 +276,8 @@ fn line(points: &[(f64, f64)]) -> (f64, f64) {
 
 /// 分極の抵抗と、遅い成分の時定数を、放電を止めたあとの電圧の戻りから求める。
 ///
-/// `known` には、先に求めたOCV・オーム抵抗・容量を入れておく。満充電から始まるデータを渡す。
+/// `known` には、先に求めたOCV・オーム抵抗・容量と、分極の伸びが鈍り始める電流を入れておく。
+/// 満充電から始まるデータを渡す。
 ///
 /// ## 考え方
 ///
@@ -287,7 +304,8 @@ pub fn fit_polarization(known: &BatteryParams, samples: &[Sample]) -> BatteryPar
         .filter(|&i| samples[i].current_a == 0.0 && samples[i - 1].current_a > 0.0)
         .map(|i| {
             let measured = samples[i].voltage_v - samples[i - 1].voltage_v;
-            (measured - (without[i] - without[i - 1])) / samples[i - 1].current_a
+            // 抵抗が1Ωだったときの分極で割れば、抵抗になる
+            (measured - (without[i] - without[i - 1])) / one_ohm(known, samples[i - 1].current_a)
         })
         .collect();
     let fast = jumps.iter().sum::<f64>() / jumps.len() as f64;
@@ -295,7 +313,7 @@ pub fn fit_polarization(known: &BatteryParams, samples: &[Sample]) -> BatteryPar
     // 遅い成分: 100秒から1時間強まで、3%刻みの倍率で時定数を試す
     let (slow, tau) = (0..=120)
         .map(|i| 100.0 * 1.03_f64.powi(i))
-        .map(|tau| (slow_resistance(samples, tau), tau))
+        .map(|tau| (slow_resistance(known, samples, tau), tau))
         .min_by(|a, b| a.0.1.total_cmp(&b.0.1))
         .map(|((ohm, _), tau)| (ohm, tau))
         .unwrap();
@@ -307,14 +325,20 @@ pub fn fit_polarization(known: &BatteryParams, samples: &[Sample]) -> BatteryPar
     }
 }
 
+/// 抵抗が1Ωだったら、分極が落ち着く電圧 (V)。比例の式なら、電流と同じ数になる。
+fn one_ohm(params: &BatteryParams, current_a: f64) -> f64 {
+    params.settled_polarization_v(current_a, 1.0)
+}
+
 /// 遅い成分の時定数を決めたときの、いちばん合う抵抗 (Ω) と、残ったずれの二乗の合計。
-fn slow_resistance(samples: &[Sample], tau: f64) -> (f64, f64) {
-    // u は「抵抗が1Ωだったら」の分極電圧。放電中は電流へ近づき、休止中は0へ近づく
+fn slow_resistance(known: &BatteryParams, samples: &[Sample], tau: f64) -> (f64, f64) {
+    // u は「抵抗が1Ωだったら」の分極電圧。放電中は落ち着く電圧へ近づき、休止中は0へ近づく
     let (mut u, mut t) = (0.0_f64, samples[0].t_s);
     let all: Vec<f64> = samples
         .iter()
         .map(|s| {
-            u = s.current_a + (u - s.current_a) * (-(s.t_s - t) / tau).exp();
+            let settled = one_ohm(known, s.current_a);
+            u = settled + (u - settled) * (-(s.t_s - t) / tau).exp();
             t = s.t_s;
             u
         })
@@ -367,29 +391,73 @@ fn ah_until(run: &[Sample], volt: f64) -> f64 {
 
 // ---------------------------------------------------------------- 係数の組
 
+/// 容量1Ahあたりの、分極の伸びが鈍り始める電流 (A)。[`fitted_knee_per_ah`] を丸めた値。
+///
+/// 45Ahなら約5.6A、92Ahなら約11.5A。どの電池でも容量に比例する、というのは仮定。
+pub const KNEE_PER_AH: f64 = 0.125;
+
+/// 鈍り始める電流を、車載AGMの表の、5Aと100Aの行だけから求める。
+///
+/// 伸びが鈍る式では、2つの電流での分極の比が `asinh(100/k) / asinh(5/k)` になり、抵抗は
+/// 割り算で消える。だから、比が合う `k` を探すだけでよい。間の10、25、50Aは確かめに残す。
+pub fn fitted_knee_per_ah() -> f64 {
+    let volt = |amps: f64| mean_polarization_v(amps);
+    let measured = volt(100.0) / volt(5.0);
+    let error = |k: f64| ((100.0 / k).asinh() / (5.0 / k).asinh() - measured).abs();
+    // 1Aから100A強まで、0.5%刻みの倍率で試す
+    let knee = (0..1000)
+        .map(|i| 1.005_f64.powi(i))
+        .min_by(|a, b| error(*a).total_cmp(&error(*b)))
+        .unwrap();
+    knee / 92.0
+}
+
+/// 車載AGMの表の、分極が落ち着く電圧 (V)。残量の違う4行の平均。
+fn mean_polarization_v(current_a: f64) -> f64 {
+    let rows: Vec<PulseRow> =
+        pulse_rows().into_iter().filter(|r| r.current_a == current_a).collect();
+    rows.iter().map(|r| current_a * (r.short_ohm + r.long_ohm)).sum::<f64>() / rows.len() as f64
+}
+
 /// 密閉型（VRLA）12V 17Ah。小さい電流の放電と、そのあとの休止に合わせた係数。
 ///
 /// 求め方は [`fitted_vrla_17ah`]。ここには、その結果を丸めて書いた。2つが食い違わないことは
 /// テスト `written_values_match_the_fit` で確かめている。
 ///
-/// | 係数 | 既定値を容量で換算 | 実測から | 何から決めたか |
+/// | 係数 | 前の既定値を容量で換算 | 実測から | 何から決めたか |
 /// |---|---|---|---|
 /// | 比重 満 / 空 | 1.265 / 1.100 | 1.340 / 1.046 | 休止2時間後の電圧 |
 /// | オーム抵抗 | 12.2mΩ | 11.0mΩ | インピーダンス測定 |
-/// | 速い分極 | 4.1mΩ | 87mΩ | 止めて10秒で戻る電圧 |
-/// | 遅い分極 | 8.2mΩ | 104mΩ | 10秒後から2時間後までの戻り |
+/// | 分極が鈍り始める電流 | （なし） | 2.1A | 92Ahの表から、容量で換算 |
+/// | 速い分極 | 4.1mΩ | 90mΩ | 止めて10秒で戻る電圧 |
+/// | 遅い分極 | 8.2mΩ | 107mΩ | 10秒後から2時間後までの戻り |
 /// | 遅い分極の時定数 | 900秒 | 970秒 | 同上 |
 /// | Peukert指数 | 1.20 | 1.0（効果なし） | 0.5〜3Aの放電7回の傾き |
 ///
-/// 分極の抵抗が20倍も違うのは、既定値が150Aの始動を思い描いた値で、こちらは1A前後の
-/// 値だから。2.5A以上では既定値よりずれが大きく、**始動の計算には使えない**（150Aを流し続けると、分極だけで28Vになってしまう）。
+/// 鈍り始める電流だけは、別の電池（車載AGM 92Ah）から持ってきた。この電池の放電は、
+/// 確かめに残しておくため。
 pub fn vrla_17ah() -> BatteryParams {
+    BatteryParams {
+        polarization_knee_a: KNEE_PER_AH * 17.0,
+        polarization_fast_resistance_ohm: 0.090,
+        polarization_resistance_ohm: 0.107,
+        ..vrla_17ah_proportional()
+    }
+}
+
+/// 比べる相手: 分極が電流に比例する、前の式で合わせた組。
+///
+/// 分極の抵抗が既定値の20倍も大きいのは、前の既定値が150Aの始動を思い描いた値で、こちらは
+/// 1A前後の値だから。比例の式では、この2つを1組で表せなかった（150Aを流し続けると、分極だけで
+/// 28Vになってしまう）。
+pub fn vrla_17ah_proportional() -> BatteryParams {
     BatteryParams {
         capacity_ah: VRLA_CAPACITY_AH,
         peukert_k: 1.0,
         specific_gravity_full: 1.340,
         specific_gravity_empty: 1.046,
         resistance_base_ohm: 0.011,
+        polarization_knee_a: f64::INFINITY,
         polarization_fast_resistance_ohm: 0.087,
         polarization_resistance_ohm: 0.104,
         relaxation_tau_s: 970.0,
@@ -401,7 +469,9 @@ pub fn vrla_17ah() -> BatteryParams {
 
 /// [`vrla_17ah`] の値を、電池2のデータから計算し直す。電池1と定電流の放電は使わない
 /// （Peukert指数だけは、電流を変えた放電が要るので定電流のほうから決めた）。
-pub fn fitted_vrla_17ah() -> BatteryParams {
+///
+/// `knee_a` は、分極の伸びが鈍り始める電流。`f64::INFINITY` なら、比例の式の組になる。
+pub fn fitted_vrla_17ah(knee_a: f64) -> BatteryParams {
     // 電池2の行だけを (残量, 休止後の電圧, オーム抵抗) にする
     let rest: Vec<(f64, f64, f64)> = table(data::GITT_REST)
         .iter()
@@ -415,24 +485,62 @@ pub fn fitted_vrla_17ah() -> BatteryParams {
         specific_gravity_full: full,
         specific_gravity_empty: empty,
         resistance_base_ohm: fit_ohmic(rest.iter().map(|r| (r.0, r.2))),
+        polarization_knee_a: knee_a,
         initial_soc: 1.0,
         ..BatteryParams::automotive_12v()
     };
     fit_polarization(&known, &parse(data::GITT_BATTERY2))
 }
 
-/// 車載AGM 12V 92Ah。100A前後を10秒まで流すときの係数。
+/// 車載AGM 12V 92Ah。5〜100Aを10秒まで流すときの係数。
 ///
-/// 求め方は [`fitted_agm_92ah_crank`]。論文の付録の表（100Aの4行）を、本体の式に当てはめた。
+/// 求め方は [`fitted_agm_92ah`]。論文の付録の表の、5Aと100Aの行を、本体の式に当てはめた。
 ///
-/// - 波形ではなく表に合わせたので、確かめに使える別のデータがない。
 /// - OCVは表にないので既定値のまま。電圧の**下がり幅**だけを見ること。
-/// - 遅い分極は時定数が約9秒。10秒のパルスから出した値で、既定値の900秒とは別の現象。
+/// - 遅い分極は時定数が約8秒。10秒のパルスから出した値で、既定値の900秒とは別の現象。
 ///   止めてから数十分の戻りは計算できない。
-pub fn agm_92ah_crank() -> BatteryParams {
+/// - 表では、短い側の時定数が、電流が大きいほど短い（5Aで3.2秒、100Aで1.1秒）。ここでは
+///   2つの平均にした。だから、流し始めの1〜2秒の形は合わない。
+pub fn agm_92ah() -> BatteryParams {
     BatteryParams {
         capacity_ah: 92.0,
         resistance_base_ohm: 0.0036,
+        polarization_knee_a: KNEE_PER_AH * 92.0,
+        polarization_fast_resistance_ohm: 0.0044,
+        polarization_fast_tau_s: 2.2,
+        polarization_resistance_ohm: 0.0031,
+        relaxation_tau_s: 7.8,
+        ..BatteryParams::automotive_12v()
+    }
+}
+
+/// [`agm_92ah`] の値を、論文の表から計算し直す。
+pub fn fitted_agm_92ah() -> BatteryParams {
+    let bent = BatteryParams {
+        polarization_knee_a: KNEE_PER_AH * 92.0, ..BatteryParams::automotive_12v()
+    };
+    let rows: Vec<PulseRow> =
+        pulse_rows().into_iter().filter(|r| [5.0, 100.0].contains(&r.current_a)).collect();
+    let mean = |f: &dyn Fn(&PulseRow) -> f64| rows.iter().map(f).sum::<f64>() / rows.len() as f64;
+    // 表の抵抗は「その電流での値」。電流を掛けて電圧に戻し、鈍る式の抵抗に直す
+    let small = |r: &PulseRow, ohm: f64| ohm * r.current_a / one_ohm(&bent, r.current_a);
+    BatteryParams {
+        capacity_ah: 92.0,
+        resistance_base_ohm: fit_ohmic(rows.iter().map(|r| (r.soc, r.ohmic_ohm))),
+        polarization_fast_resistance_ohm: mean(&|r| small(r, r.short_ohm)),
+        polarization_fast_tau_s: mean(&|r| r.short_tau_s),
+        polarization_resistance_ohm: mean(&|r| small(r, r.long_ohm)),
+        relaxation_tau_s: mean(&|r| r.long_tau_s),
+        ..bent
+    }
+}
+
+/// 比べる相手: 分極が電流に比例する、前の式で合わせた組。100Aの4行だけに合わせた。
+pub fn agm_92ah_proportional() -> BatteryParams {
+    BatteryParams {
+        capacity_ah: 92.0,
+        resistance_base_ohm: 0.0036,
+        polarization_knee_a: f64::INFINITY,
         polarization_fast_resistance_ohm: 0.0015,
         polarization_fast_tau_s: 1.1,
         polarization_resistance_ohm: 0.0010,
@@ -441,13 +549,14 @@ pub fn agm_92ah_crank() -> BatteryParams {
     }
 }
 
-/// [`agm_92ah_crank`] の値を、論文の表から計算し直す。
-pub fn fitted_agm_92ah_crank() -> BatteryParams {
+/// [`agm_92ah_proportional`] の値を、論文の表から計算し直す。
+pub fn fitted_agm_92ah_proportional() -> BatteryParams {
     let rows: Vec<PulseRow> = pulse_rows().into_iter().filter(|r| r.current_a == 100.0).collect();
     let mean = |f: fn(&PulseRow) -> f64| rows.iter().map(f).sum::<f64>() / rows.len() as f64;
     BatteryParams {
         capacity_ah: 92.0,
         resistance_base_ohm: fit_ohmic(rows.iter().map(|r| (r.soc, r.ohmic_ohm))),
+        polarization_knee_a: f64::INFINITY,
         polarization_fast_resistance_ohm: mean(|r| r.short_ohm),
         polarization_fast_tau_s: mean(|r| r.short_tau_s),
         polarization_resistance_ohm: mean(|r| r.long_ohm),
@@ -549,8 +658,10 @@ mod tests {
     #[test]
     fn written_values_match_the_fit() {
         for (w, f) in [
-            (vrla_17ah(), fitted_vrla_17ah()),
-            (agm_92ah_crank(), fitted_agm_92ah_crank()),
+            (vrla_17ah(), fitted_vrla_17ah(KNEE_PER_AH * 17.0)),
+            (vrla_17ah_proportional(), fitted_vrla_17ah(f64::INFINITY)),
+            (agm_92ah(), fitted_agm_92ah()),
+            (agm_92ah_proportional(), fitted_agm_92ah_proportional()),
         ] {
             close(w.specific_gravity_full, f.specific_gravity_full);
             close(w.specific_gravity_empty, f.specific_gravity_empty);
@@ -560,6 +671,7 @@ mod tests {
             close(w.polarization_resistance_ohm, f.polarization_resistance_ohm);
             close(w.relaxation_tau_s, f.relaxation_tau_s);
         }
+        close(KNEE_PER_AH, fitted_knee_per_ah());
     }
 
     #[test]
@@ -595,8 +707,33 @@ mod tests {
                 assert!(after < before / 3.0, "{amps:.1}A: {before} → {after}");
             }
             if amps > 2.4 {
-                // 合わせた電流の3倍。分極を電流に比例させる式なので、下げすぎてしまう
+                // 合わせた電流の3倍。伸びが鈍る式でも、まだ下げすぎる
                 assert!(after > before, "{amps:.1}A: {before} → {after}");
+            }
+        }
+    }
+
+    #[test]
+    fn bent_polarization_helps_on_everything_unused() {
+        // 17Ah: 鈍り始める電流は、別の電池から持ってきた値
+        for run in constant_current_runs() {
+            let amps = mean_current_a(&run);
+            let straight = run_error(&vrla_17ah_proportional(), &run);
+            let bent = run_error(&vrla_17ah(), &run);
+            if amps > 1.9 { assert!(bent < 0.8 * straight, "{amps:.1}A: {straight} → {bent}"); }
+            if amps < 1.6 { assert!((bent - straight).abs() < 0.005, "{amps:.1}A: 変わらない"); }
+            if amps > 2.9 { assert!((straight - 0.261).abs() < 0.002 && (bent - 0.164).abs() < 0.003, "{bent}"); }
+        }
+        // 92Ah: 10、25、50Aは、どちらの組を決めるのにも使っていない
+        for (amps, straight, bent) in [(10.0, -0.38, -0.02), (25.0, -0.30, -0.04), (50.0, -0.18, -0.04)] {
+            let gap = |p: &BatteryParams| {
+                let rows: Vec<PulseRow> =
+                    pulse_rows().into_iter().filter(|r| r.current_a == amps).collect();
+                let one = |r: &PulseRow| pulse_drop_v(p, r.soc, amps, 10.0) / r.drop_v(10.0) - 1.0;
+                rows.iter().map(one).sum::<f64>() / rows.len() as f64
+            };
+            for (written, now) in [(straight, gap(&agm_92ah_proportional())), (bent, gap(&agm_92ah()))] {
+                assert!((written - now).abs() < 0.01, "{amps}A: 書いた値 {written}、計算 {now:.3}");
             }
         }
     }
@@ -620,9 +757,10 @@ mod tests {
     }
 
     #[test]
-    fn crank_set_fits_100a_but_not_small_currents() {
+    fn proportional_set_fits_100a_but_not_small_currents() {
         for r in pulse_rows() {
-            let ratio = pulse_drop_v(&agm_92ah_crank(), r.soc, r.current_a, 10.0) / r.drop_v(10.0);
+            let ratio =
+                pulse_drop_v(&agm_92ah_proportional(), r.soc, r.current_a, 10.0) / r.drop_v(10.0);
             if r.current_a == 100.0 {
                 assert!((ratio - 1.0).abs() < 0.10, "{r:?}: {ratio}");
             }

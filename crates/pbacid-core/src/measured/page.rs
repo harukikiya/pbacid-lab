@@ -44,7 +44,7 @@ fn list(values: impl IntoIterator<Item = f64>, digits: usize) -> String {
 fn gitt_json() -> String {
     let samples = parse(data::GITT_BATTERY1);
     let before = replay(&automotive_scaled_to(VRLA_CAPACITY_AH), 1.0, &samples);
-    let after = replay(&vrla_17ah(), 1.0, &samples);
+    let after = replay(&vrla_17ah_proportional(), 1.0, &samples);
     let rms = |v: &[f64]| rms_error_v(v, &samples, 0.0) * 1e3;
     format!(
         "{{\"rms\":{},\"t\":{},\"v\":{},\"d\":{},\"f\":{}}}",
@@ -66,7 +66,7 @@ fn run_json(run: &[Sample]) -> String {
         (rms, replay(p, soc, run))
     };
     let (rms_before, before) = one(&automotive_scaled_to(VRLA_CAPACITY_AH));
-    let (rms_after, after) = one(&vrla_17ah());
+    let (rms_after, after) = one(&vrla_17ah_proportional());
     format!(
         "{{\"a\":{:.1},\"rms\":{},\"ah\":{},\"v\":{},\"d\":{},\"f\":{}}}",
         mean_current_a(run),
