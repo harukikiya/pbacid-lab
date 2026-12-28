@@ -5,6 +5,7 @@
 
 pub mod belief;
 pub mod coulomb;
+pub mod observer;
 pub mod rest_ocv;
 pub mod truth;
 pub mod usage;
@@ -117,6 +118,10 @@ pub struct Tuning {
     pub shrink_max: f32,
     /// 休んだ電圧で直す: 先読みしてよい電圧の幅 (V)。
     pub ahead_max_v: f32,
+    /// オブザーバ: 差1Vにつき、1秒で残量をいくつ戻すか (1/(V·秒))。
+    pub observer_p: f32,
+    /// オブザーバ: 差の合計1V·秒につき、1秒で残量をいくつ戻すか (1/(V·秒²))。
+    pub observer_i: f32,
 }
 
 impl Tuning {
@@ -128,6 +133,8 @@ impl Tuning {
             settled_v: 0.008,
             shrink_max: 0.8,
             ahead_max_v: 0.04,
+            observer_p: 1.0 / (8.0 * 3600.0), // 差が約3分の1に縮むまで8時間
+            observer_i: 0.0,
         }
     }
 }
