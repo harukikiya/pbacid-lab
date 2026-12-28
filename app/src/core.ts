@@ -23,6 +23,17 @@ export type Habit = { darkA: number; crankA: number; driveMin: number; daysPerWe
 /** 地図の範囲。1マスが電池1台。気温は℃、最初の残量は0〜1。 */
 export type MapRange = { size: number; coldC: number; hotC: number; lowSoc: number; highSoc: number };
 
+/**
+ * 何年も続ける暮らし方。Rustの `winters::Life` と同じ。
+ * snapC は、毎朝が平年の最低気温より何℃低いか。hardenDays は、25℃で硬くなる時定数（日）。
+ */
+export type Life = {
+  darkA: number; crankA: number; daysPerWeek: number; snapC: number; hardenDays: number;
+};
+
+/** 1週間の初めの状態。`margin` は合否の目安までの余裕 (V)、`capacity` は使える容量（新品を1）。 */
+export type WeekPoint = { margin: number; capacity: number };
+
 /** 1日ぶんの記録。朝の残量と、始動したときの電圧。 */
 export type Morning = { soc: number; volt: number };
 
@@ -61,6 +72,15 @@ type Exports = {
   fleet_run(): number;
   fleet_one(x: number, y: number): number;
   fleet_history(x: number, y: number, days: number): number;
+  winters_new(size: number, lowMin: number, highMin: number): void;
+  winters_life(
+    darkA: number, crankA: number, daysPerWeek: number, snapC: number, hardenDays: number,
+  ): void;
+  winters_common(): number;
+  winters_weeks(): number;
+  winters_run(): number;
+  winters_one(x: number, y: number): number;
+  winters_history(x: number, y: number): number;
   race_new(): void;
   race_usage(usage: number): void;
   race_axes(size: number, xAxis: number, yAxis: number): void;
@@ -101,6 +121,7 @@ export class Core {
   // 配列の長さは番地からは分からないので、こちらで覚えておく
   private shape: Shape = { nx: 0, ny: 0, nz: 0 };
   private mapSize = 0;
+  private wintersSize = 0;
   private raceSize = 0;
 
   private constructor(private readonly rust: Exports) {}
@@ -191,6 +212,41 @@ export class Core {
     // [残量0, 電圧0, 残量1, 電圧1, …] と並んでいるのを、1日ずつの組にする
     const flat = this.floats(this.rust.fleet_history(x, y, days), days * 2);
     return Array.from({ length: days }, (_, d) => ({ soc: flat[d * 2], volt: flat[d * 2 + 1] }));
+  }
+
+  // ===== 何年目の冬か =====
+
+  /** 地図の範囲を決める。横は7か所、縦は片道の走行（分）。続けて `setLife` を呼ぶ。 */
+  newWinters(size: number, lowMin: number, highMin: number) {
+    this.wintersSize = size;
+    this.rust.winters_new(size, lowMin, highMin);
+  }
+
+  /** 暮らし方を決める。場所と週の表も、ここで計算し直される。 */
+  setLife(l: Life) {
+    this.rust.winters_life(l.darkA, l.crankA, l.daysPerWeek, l.snapC, l.hardenDays);
+  }
+
+  /** すべての電池で共通の値。Rustの `Common` の6つ。 */
+  wintersCommon = () => this.floats(this.rust.winters_common(), 6);
+
+  /** 場所と週の表。Rustの `Week` の8つが、52週 × 横のマス数だけ並ぶ。 */
+  wintersWeeks = () => this.floats(this.rust.winters_weeks(), 52 * this.wintersSize * 8);
+
+  /** CPUで全部の電池を計算し、「何日目に始動できなくなるか」を返す。 */
+  runWinters() {
+    const address = this.rust.winters_run(); // 先に呼ぶ。計算中にメモリが広がることがある
+    return new Uint32Array(this.rust.memory.buffer, address, this.wintersSize ** 2);
+  }
+
+  /** 1台だけ計算する。 */
+  wintersFailDay = (x: number, y: number) => this.rust.winters_one(x, y);
+
+  /** 1台の、週ごとの経過。始動できなくなった週で終わる。 */
+  wintersHistory(x: number, y: number): WeekPoint[] {
+    const weeks = Math.min(520, Math.floor(this.rust.winters_one(x, y) / 7) + 1);
+    const flat = this.floats(this.rust.winters_history(x, y), weeks * 2);
+    return Array.from({ length: weeks }, (_, w) => ({ margin: flat[w * 2], capacity: flat[w * 2 + 1] }));
   }
 
   // ===== 残量の推定くらべ =====

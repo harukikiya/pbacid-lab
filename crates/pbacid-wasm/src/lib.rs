@@ -31,6 +31,7 @@
 //! 2つ持ちたいときは、TypeScript側でWASMごと2つ作る（メモリが別々になる）。
 
 use pbacid_core::estimate::{self, usage::{Diary, Usage}, Case, Field, Racer, Rules, Tuning, METHODS, RANGES};
+use pbacid_core::fleet::winters::{self, Life, Week};
 use pbacid_core::fleet::{self, Climate, Common, Habit, Map};
 use pbacid_core::volume::{self, Rates, Shape, Volume};
 use std::cell::RefCell;
@@ -45,6 +46,28 @@ struct Fleet {
     // 中身が片づけられてしまうので、ここに残しておく
     days: Vec<u32>,
     history: Vec<f32>,
+}
+
+/// 何年目の冬かの地図と、いまの暮らし方から決まる値。
+struct Winters {
+    map: winters::Map,
+    life: Life,
+    common: Common,
+    /// 場所と週の表。`週 × 横のマス数 + 横の番号` の順。
+    weeks: Vec<Week>,
+    // ここから下は結果の置き場
+    days: Vec<u32>,
+    history: Vec<[f32; 2]>,
+}
+
+impl Winters {
+    /// 地図の1マスの電池を計算する。週の初めごとに `each_week` を呼ぶ。
+    fn one(&self, x: usize, y: usize, each_week: impl FnMut(winters::Plate, &Week)) -> u32 {
+        // 表は週ごとに横1列ずつ並んでいるので、同じ場所の値は「横のマス数」おきにある
+        let year: Vec<_> = self.weeks.iter().skip(x).step_by(self.map.size).copied().collect();
+        let c = Common { drive_h: self.map.drive_h_at(y), ..self.common };
+        winters::first_fail_day(&c, &year, each_week)
+    }
 }
 
 /// 残量の推定くらべ。条件と、計算の途中の状態。
@@ -73,6 +96,7 @@ thread_local! {
     static VOLUME: RefCell<Option<Volume>> = const { RefCell::new(None) };
     static RATES: RefCell<Option<Rates>> = const { RefCell::new(None) };
     static FLEET: RefCell<Option<Fleet>> = const { RefCell::new(None) };
+    static WINTERS: RefCell<Option<Winters>> = const { RefCell::new(None) };
     static RACE: RefCell<Option<Race>> = const { RefCell::new(None) };
 }
 
@@ -84,6 +108,11 @@ fn with_volume<T>(f: impl FnOnce(&mut Volume) -> T) -> T {
 /// しまってある大群を取り出して `f` に貸す。
 fn with_fleet<T>(f: impl FnOnce(&mut Fleet) -> T) -> T {
     FLEET.with_borrow_mut(|v| f(v.as_mut().expect("先に fleet_new を呼ぶ")))
+}
+
+/// しまってある「何年目の冬か」の地図を取り出して `f` に貸す。
+fn with_winters<T>(f: impl FnOnce(&mut Winters) -> T) -> T {
+    WINTERS.with_borrow_mut(|v| f(v.as_mut().expect("先に winters_new を呼ぶ")))
 }
 
 /// しまってある推定くらべを取り出して `f` に貸す。
@@ -225,6 +254,71 @@ pub extern "C" fn fleet_history(x: usize, y: usize, days: u32) -> *const f32 {
             soc = fleet::next_morning(c, w, soc, day);
         }
         f.history.as_ptr()
+    })
+}
+
+// ===== 何年目の冬か（fleet/winters.rs） =====
+
+/// 地図の範囲を決める。縦の軸は片道の走行 (分)。続けて [`winters_life`] を呼ぶ。
+#[no_mangle]
+pub extern "C" fn winters_new(size: usize, low_min: f64, high_min: f64) {
+    let map = winters::Map { size, drive_min: (low_min, high_min) };
+    let habit = Habit { dark_a: 0.03, crank_a: 150.0, drive_min: 0.0, days_per_week: 5 };
+    let life = Life { habit, snap_c: 0.0, harden_days: winters::HARDEN_DAYS };
+    let common = Common::new(&habit);
+    WINTERS.set(Some(Winters { map, life, common, weeks: vec![], days: vec![], history: vec![] }));
+}
+
+/// 暮らし方を決め、場所と週の表を計算し直す。
+#[no_mangle]
+pub extern "C" fn winters_life(
+    dark_a: f64, crank_a: f64, days_per_week: u32, snap_c: f64, harden_days: f64,
+) {
+    with_winters(|w| {
+        let habit = Habit { dark_a, crank_a, drive_min: 0.0, days_per_week };
+        w.life = Life { habit, snap_c, harden_days };
+        w.common = Common::new(&habit);
+        w.weeks = w.map.weeks(&w.life);
+    });
+}
+
+/// すべての電池で共通の値6つ（`Common` の並び順）の番地。
+#[no_mangle]
+pub extern "C" fn winters_common() -> *const f32 {
+    with_winters(|w| (&raw const w.common).cast())
+}
+
+/// 場所と週の表の番地。1つにつき小数8つ（`Week` の並び順）で、52週 × 横のマス数だけ並ぶ。
+#[no_mangle]
+pub extern "C" fn winters_weeks() -> *const f32 { with_winters(|w| w.weeks.as_ptr().cast()) }
+
+/// 全部の電池を計算し、「何日目に始動できなくなるか」の番地を返す。
+#[no_mangle]
+pub extern "C" fn winters_run() -> *const u32 {
+    with_winters(|w| {
+        w.days = w.map.run(&w.life);
+        w.days.as_ptr()
+    })
+}
+
+/// 1台だけ計算し、始動できなくなる日を返す。
+#[no_mangle]
+pub extern "C" fn winters_one(x: usize, y: usize) -> u32 { with_winters(|w| w.one(x, y, |_, _| {})) }
+
+/// 1台の経過の番地。週の初めごとに「合否の目安までの余裕 (V)」と「使える容量（新品を1）」の2つ。
+///
+/// 始動できなくなった週で終わる。何週あるかは [`winters_one`] の日数から分かる
+/// （日数 ÷ 7 を切り捨てて1を足す。10年もてば520）。
+#[no_mangle]
+pub extern "C" fn winters_history(x: usize, y: usize) -> *const f32 {
+    with_winters(|w| {
+        let mut history = Vec::new();
+        w.one(x, y, |p, week| {
+            let margin = fleet::crank_v(&w.common, &week.air, p.charged) - week.air.pass_v;
+            history.push([margin, 1.0 - p.hard]);
+        });
+        w.history = history;
+        w.history.as_ptr().cast()
     })
 }
 
