@@ -6,9 +6,9 @@
 
 | 書くこと | 言語 | 場所 |
 |---|---|---|
-| 電池の式と係数 | Rust | `../crates/pbacid-core/src/volume.rs`、`fleet.rs` |
+| 電池の式と係数 | Rust | `../crates/pbacid-core/src/volume.rs`、`fleet.rs`、`estimate/` |
 | Rustを呼ぶ窓口 | Rust、TypeScript | `../crates/pbacid-wasm/`、`src/core.ts` |
-| 同じ式のGPU版 | WGSL | `src/volume/*.wgsl`、`src/fleet/fleet.wgsl` |
+| 同じ式のGPU版 | WGSL | `src/volume/*.wgsl`、`src/fleet/fleet.wgsl`、`src/estimate/*.wgsl` |
 | GPUをどの順に動かすか | TypeScript | `src/*/engine.ts` |
 | 絵の描き方 | WGSL | `src/*/draw.wgsl` |
 | ボタンとつまみ | TypeScript | `src/*/view.ts` |
@@ -32,6 +32,10 @@
 8. `src/volume/engine.ts` — 7を1刻みの順に並べて動かす。
 9. `src/volume/draw.wgsl` — 立体を光線で描く。
 10. `src/main.ts` と `src/*/view.ts` — 画面とつなぐ。
+11. `../crates/pbacid-core/src/estimate/` — 残量の推定くらべ。順番は `mod.rs` の先頭にある。
+    推定器は4つとも短いので、1〜5のあとに読んでもよい。
+12. `src/estimate/` — 11と同じ名前の `.wgsl`。`race.wgsl` が全体をまとめ、`engine.ts` が
+    1日ずつ動かす。答え合わせは `compare.ts` と `test/estimate.test.ts`。
 
 コミットも同じまとまりで分けてある（`git log --reverse`）。
 
@@ -41,9 +45,12 @@
 
 | 知りたいこと | 書いてある所 |
 |---|---|
-| 式の意味、単位、仮定の値とその理由 | Rust（`volume.rs`、`fleet.rs`） |
+| 式の意味、単位、仮定の値とその理由 | Rust（`volume.rs`、`fleet.rs`、`estimate/`） |
+| 推定ごとの考え方、強い所と弱い所 | Rustの `estimate/` の、各ファイルの先頭 |
+| 推定器が知らないことの一覧 | Rustの `estimate/belief.rs` の先頭 |
 | WGSLの読み方、`@binding` や `@workgroup_size` の意味 | `src/fleet/fleet.wgsl` の先頭 |
 | GPUだから変えた書き方（同時に書く、全部足す） | `src/volume/` の `react.wgsl`、`swirl.wgsl` |
+| 長い計算を区切って、途中の状態をGPUに置いておく書き方 | `src/estimate/race.wgsl` の先頭 |
 | WebGPUの登場人物 | `src/gpu.ts` の先頭 |
 | CPUからGPUへ送る値の並び（何バイト目に何があるか） | `src/*/engine.ts`、`src/*/renderer.ts` |
 | RustとTypeScriptの配列の受け渡し | `../crates/pbacid-wasm/src/lib.rs` の先頭 |

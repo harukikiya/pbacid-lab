@@ -24,9 +24,11 @@
       </div>
     </div>
     <h1>WebGPUで見る鉛蓄電池</h1>
+    <!-- wbr は「幅が足りなければ、ここで折り返してよい」という印 -->
     <nav id="tabs" class="pick" aria-label="見方を選ぶ">
-      <button data-value="inside">電池の中をのぞく</button>
-      <button data-value="map">始動できる境目</button>
+      <button data-value="inside">電池の中を<wbr>のぞく</button>
+      <button data-value="map">始動できる<wbr>境目</button>
+      <button data-value="estimate">残量を<wbr>当てる</button>
     </nav>
   </div>
 </header>
@@ -174,7 +176,110 @@
     </div>
   </section>
 
-  <!-- どちらの見方でも出す。動かすのは src/check.ts。badge は、いまの計算と描画の方式 -->
+  <!-- 見方3。動かすのは src/estimate/view.ts。
+       地図の下は、race-turn のボタンで race-pages の中の1つだけを出す（縦に長くしないため） -->
+  <section id="estimate" hidden>
+    <div id="race-usage" class="pick" role="group" aria-label="車の使い方">
+      <button data-value="commute">通勤</button><button data-value="delivery">配達</button><button data-value="parked">置きっぱなし</button>
+    </div>
+    <div class="cols">
+      <div>
+        <div class="race-board">
+          <p class="side"><span id="race-y-high"></span><b id="race-y-name"></b><span id="race-y-low"></span></p>
+          <div id="race-maps">
+            <figure><figcaption>電流の積算 <output></output></figcaption><div><canvas aria-label="電流の積算の外れの地図"></canvas><i class="pin"></i></div></figure>
+            <figure><figcaption>休んだ電圧で直す <output></output></figcaption><div><canvas aria-label="休んだ電圧で直す方法の外れの地図"></canvas><i class="pin"></i></div></figure>
+            <figure><figcaption>オブザーバ <output></output></figcaption><div><canvas aria-label="オブザーバの外れの地図"></canvas><i class="pin"></i></div></figure>
+            <figure><figcaption>EKF <output></output></figcaption><div><canvas aria-label="EKFの外れの地図"></canvas><i class="pin"></i></div></figure>
+          </div>
+          <p class="base"><span id="race-x-low"></span><b id="race-x-name"></b><span id="race-x-high"></span></p>
+        </div>
+        <div class="scale" aria-label="色と外れの対応">
+          <div><span>20ポイント少なめ</span><span>ちょうど</span><span>20ポイント多め</span></div><i></i>
+        </div>
+        <p class="hint">1点が1台です。線は±5ポイントの境目、%はその中に収まった電池の割合です。</p>
+        <div class="player">
+          <button id="race-play">日を進める</button>
+          <label class="ctl"><span>いつの外れか <output id="race-today-value"></output></span>
+            <input id="race-today" type="range" min="1" max="14" step="1" value="14"></label>
+        </div>
+      </div>
+      <div class="panel">
+        <div id="race-turn" class="pick" role="group" aria-label="下に出すもの">
+          <button data-value="car">この1台</button><button data-value="setup">条件</button><button data-value="found">結果</button><button data-value="notes">前提</button>
+        </div>
+        <div id="race-pages">
+          <div id="race-car">
+            <p id="race-one" aria-live="polite"></p>
+            <p id="race-day" class="hint"></p>
+            <div id="race-rows"></div>
+            <p class="lines"><span class="truth">ほんとうの残量</span><span class="guess" id="race-key"></span></p>
+            <div id="race-chart"></div>
+            <p id="race-read" class="hint" aria-live="polite"></p>
+          </div>
+
+          <div id="race-setup">
+            <div class="axes">
+              <label>横軸<select id="race-x"></select></label>
+              <label>縦軸<select id="race-y"></select></label>
+            </div>
+            <h3>軸に選ばなかったずれ</h3>
+            <div id="race-errors"></div>
+            <details>
+              <summary>推定の調整と、電池の数</summary>
+              <label class="ctl"><span>休んだ電圧: 平均する時間 <output id="race-rest-value"></output></span>
+                <input id="race-rest" type="range" min="10" max="120" step="10" value="60"></label>
+              <label class="ctl"><span>オブザーバ: 差が3分の1に縮む時間 <output id="race-pull-value"></output></span>
+                <input id="race-pull" type="range" min="1" max="24" step="1" value="8"></label>
+              <label class="ctl"><span>オブザーバ: I項の強さ <output id="race-i-value"></output></span>
+                <input id="race-i" type="range" min="0" max="3" step="1" value="0"></label>
+              <label class="ctl"><span>EKF: 分極の外れの見込み <output id="race-doubt-value"></output></span>
+                <input id="race-doubt" type="range" min="5" max="100" step="5" value="40"></label>
+              <div id="race-size" class="pick" role="group" aria-label="電池の数">
+                <button data-value="128" data-needs-gpu>1.6万台</button><button data-value="256" data-needs-gpu>6.6万台</button><button data-value="512" data-needs-gpu>26万台</button>
+              </div>
+            </details>
+            <p id="race-status" class="hint" aria-live="polite"></p>
+          </div>
+
+          <div id="race-found" class="text">
+            <p><b>電圧も見る3つはほぼ互角で、電流の積算だけが大きく外れます。</b></p>
+            <dl class="score" aria-label="使い方ごとの、その日いちばんの外れの平均">
+              <div><dt>通勤</dt><dd style="--v:15.0">積算 15.0</dd><dd style="--v:2.6">休んだ電圧 2.6</dd><dd style="--v:3.1">オブザーバ 3.1</dd><dd style="--v:2.8">EKF 2.8</dd></div>
+              <div><dt>配達</dt><dd style="--v:22.7">積算 22.7</dd><dd style="--v:5.7">休んだ電圧 5.7</dd><dd style="--v:6.1">オブザーバ 6.1</dd><dd style="--v:5.5">EKF 5.5</dd></div>
+              <div><dt>置きっぱなし</dt><dd style="--v:18.8">積算 18.8</dd><dd style="--v:1.7">休んだ電圧 1.7</dd><dd style="--v:1.7">オブザーバ 1.7</dd><dd style="--v:1.8">EKF 1.8</dd></div>
+            </dl>
+            <p class="hint">単位はポイント。7つのずれをでたらめに変えた96台で、2日目からの「その日いちばんの外れ」を平均したものです。</p>
+            <ul>
+              <li><b>電流の積算:</b> まちがいを忘れません。電流計が50mAずれると、2週間で約35ポイント外れます。</li>
+              <li><b>休んだ電圧で直す:</b> 3時間続けて休めば直ります。休みが足りない車では、積算と同じになります。</li>
+              <li><b>オブザーバ:</b> 最初の思い込みを直すのに1日ほどかかります。走ったあとの表面電荷にも引っぱられます。</li>
+              <li><b>EKF:</b> 思い込みを直すのは最速です。内部抵抗が3倍に増えた電池で配達すると、13ポイントほど少なく見積もります。</li>
+              <li><b>3つに共通:</b> 電圧計やOCV表が30mVずれると、約3ポイント外れたままになります。</li>
+            </ul>
+          </div>
+
+          <div id="race-notes" class="text">
+            <p>正解役は、このサイトの電池のモデルです。推定には設計値だけを渡し、次のことは教えていません。</p>
+            <ul>
+              <li>走っているあいだの電圧は、発電機が14.4Vに決めていること</li>
+              <li>充電のあと、電圧が何時間も高く残ること（表面電荷）と、自己放電</li>
+              <li>その電池の、ほんとうの容量、内部抵抗、充電で入る割合</li>
+              <li>電流計と電圧計のずれとノイズ</li>
+            </ul>
+            <p>それでも、外れは実物より小さめに出ます。OCVの直線と、15分で戻る分極の式は、正解と同じものを渡しているためです。</p>
+            <ul>
+              <li>ずれの範囲、発電機の電圧、表面電荷の大きさと消える速さは、仮定の値です。センサーの範囲は、車載用の測定IC（NXP MM912_637）の公開資料を目安に、広めに取りました。</li>
+              <li>気温は25℃のまま変えていません。電流計の倍率のずれ、測る値の刻み、満充電での合わせ直しも省いています。</li>
+              <li>大電流で残量が余分に減る効果（Peukert）は、正解から外しました。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- どの見方でも出す。動かすのは src/check.ts。badge は、いまの計算と描画の方式 -->
   <section class="text foot">
     <h2>この端末で確かめる</h2>
     <p>いま使っているGPUの計算を、Rustの計算と突き合わせます。数秒かかります。</p>

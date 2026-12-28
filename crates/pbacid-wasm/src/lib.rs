@@ -30,6 +30,7 @@
 //! 呼び出しのあいだ電解液や地図を覚えておくため、このファイルに1つずつしまってある。
 //! 2つ持ちたいときは、TypeScript側でWASMごと2つ作る（メモリが別々になる）。
 
+use pbacid_core::estimate::{self, usage::{Diary, Usage}, Case, Field, Racer, Rules, Tuning, METHODS, RANGES};
 use pbacid_core::fleet::{self, Climate, Common, Habit, Map};
 use pbacid_core::volume::{self, Rates, Shape, Volume};
 use std::cell::RefCell;
@@ -46,6 +47,24 @@ struct Fleet {
     history: Vec<f32>,
 }
 
+/// 残量の推定くらべ。条件と、計算の途中の状態。
+struct Race {
+    diary: Diary,
+    rules: Rules,
+    /// 地図の軸に選ばなかったずれ。
+    base: Case,
+    /// 横軸と縦軸の、ずれの番号。
+    axes: (usize, usize),
+    size: usize,
+    field: Field,
+    /// CPUで計算するときの、1台ずつの途中の状態。
+    racers: Vec<Racer>,
+    // ここから下は結果の置き場
+    worst: Vec<[f32; METHODS]>,
+    trace: Vec<[f32; METHODS + 2]>,
+    one_worst: Vec<[f32; METHODS]>,
+}
+
 // 書きかえられるグローバル変数は、Rustではそのままでは作れない（同時に触る危険があるため）。
 // thread_local! と RefCell は「1つのスレッドだけが使い、借りているあいだは重ねて触れない」
 // ことを実行時に確かめる入れ物。このWASMは1スレッドなので、これで足りる。
@@ -54,6 +73,7 @@ thread_local! {
     static VOLUME: RefCell<Option<Volume>> = const { RefCell::new(None) };
     static RATES: RefCell<Option<Rates>> = const { RefCell::new(None) };
     static FLEET: RefCell<Option<Fleet>> = const { RefCell::new(None) };
+    static RACE: RefCell<Option<Race>> = const { RefCell::new(None) };
 }
 
 /// しまってある電解液を取り出して `f` に貸す。
@@ -64,6 +84,11 @@ fn with_volume<T>(f: impl FnOnce(&mut Volume) -> T) -> T {
 /// しまってある大群を取り出して `f` に貸す。
 fn with_fleet<T>(f: impl FnOnce(&mut Fleet) -> T) -> T {
     FLEET.with_borrow_mut(|v| f(v.as_mut().expect("先に fleet_new を呼ぶ")))
+}
+
+/// しまってある推定くらべを取り出して `f` に貸す。
+fn with_race<T>(f: impl FnOnce(&mut Race) -> T) -> T {
+    RACE.with_borrow_mut(|v| f(v.as_mut().expect("先に race_new を呼ぶ")))
 }
 
 // ここから下が、ブラウザから見える関数。
@@ -202,3 +227,139 @@ pub extern "C" fn fleet_history(x: usize, y: usize, days: u32) -> *const f32 {
         f.history.as_ptr()
     })
 }
+
+// ===== 残量の推定くらべ（estimate/） =====
+//
+// 順番: race_new → race_usage、race_axes、race_base、race_tune で条件を決める →
+// GPUなら race_moments などの番地から係数を読んで送る。CPUなら race_start と race_day で計算する。
+
+/// 作り直す。使い方は通勤、ずれはふつうの大きさ、調整は選んだ値から始める。
+#[no_mangle]
+pub extern "C" fn race_new() {
+    let (base, axes, size) = (Case::usual(), (0, 1), 2);
+    RACE.set(Some(Race {
+        diary: Usage::Commute.diary(),
+        rules: Rules::new(Tuning::chosen()),
+        base,
+        axes,
+        size,
+        field: Field::new(size, axes.0, axes.1, base),
+        racers: vec![],
+        worst: vec![],
+        trace: vec![],
+        one_worst: vec![],
+    }));
+}
+
+/// 車の使い方を選ぶ。`usage` は `Usage::ALL` の番号。
+#[no_mangle]
+pub extern "C" fn race_usage(usage: usize) { with_race(|r| r.diary = Usage::ALL[usage].diary()); }
+
+/// 地図の一辺の台数と、横軸、縦軸のずれの番号を決める。
+#[no_mangle]
+pub extern "C" fn race_axes(size: usize, x_axis: usize, y_axis: usize) {
+    with_race(|r| {
+        (r.size, r.axes) = (size, (x_axis, y_axis));
+        r.field = Field::new(size, x_axis, y_axis, r.base);
+    });
+}
+
+/// 軸に選ばなかったずれの大きさを1つ変える。
+#[no_mangle]
+pub extern "C" fn race_base(index: usize, value: f32) {
+    with_race(|r| {
+        let mut all = r.base.to_array();
+        all[index] = value;
+        r.base = Case::from_array(all);
+        r.field = Field::new(r.size, r.axes.0, r.axes.1, r.base);
+    });
+}
+
+/// 推定器の調整のうち、画面で変えられる4つ。ほかは選んだ値のまま。
+#[no_mangle]
+pub extern "C" fn race_tune(rest_span_s: f32, observer_p: f32, observer_i: f32, kalman_slow_v: f32) {
+    let tuning = Tuning { rest_span_s, observer_p, observer_i, kalman_slow_v, ..Tuning::chosen() };
+    with_race(|r| r.rules = Rules::new(tuning));
+}
+
+/// 7つのずれの範囲の番地。1つにつき、下端、上端、ふつうの大きさの3つ。
+#[no_mangle]
+pub extern "C" fn race_ranges() -> *const f32 {
+    static KEPT: [estimate::Range; 7] = RANGES; // 番地を返すので、消えない所に置く
+    KEPT.as_ptr().cast()
+}
+
+/// 全部で共通の決まり（`Rules`）の番地。小数が28個。
+#[no_mangle]
+pub extern "C" fn race_rules() -> *const f32 { with_race(|r| (&raw const r.rules).cast()) }
+
+/// 地図のずれの決めかた（`Field`）の番地。小数が21個。
+#[no_mangle]
+pub extern "C" fn race_field() -> *const f32 { with_race(|r| (&raw const r.field).cast()) }
+
+/// 刻みの列の番地。1刻みにつき9つ（`Moment` の並び順）。
+#[no_mangle]
+pub extern "C" fn race_moments() -> *const f32 { with_race(|r| r.diary.moments.as_ptr().cast()) }
+
+/// 各日の最初の刻みの番号の番地。日数より1つ多く、最後は刻みの総数。
+#[no_mangle]
+pub extern "C" fn race_days() -> *const u32 { with_race(|r| r.diary.days.as_ptr()) }
+
+/// CPUで計算する準備。全部の電池を出発点に戻す。
+#[no_mangle]
+pub extern "C" fn race_start() {
+    with_race(|r| {
+        let (field, size, rules) = (&r.field, r.size, &r.rules);
+        r.racers = (0..size * size)
+            .map(|i| Racer::new(rules, &field.case_at(i % size, i / size)))
+            .collect();
+    });
+}
+
+/// CPUで全部の電池を1日ぶん進める。`day` は0から順に呼ぶ。
+/// 返すのは、1台につき4つ（推定ごとの、その日いちばんの外れ）の番地。
+#[no_mangle]
+pub extern "C" fn race_day(day: usize) -> *const f32 {
+    with_race(|r| {
+        let moments = &r.diary.moments[r.diary.days[day] as usize..r.diary.days[day + 1] as usize];
+        let (field, size, rules) = (&r.field, r.size, &r.rules);
+        r.worst = r.racers.iter_mut().enumerate()
+            .map(|(i, racer)| racer.day(rules, &field.case_at(i % size, i / size), moments))
+            .collect();
+        r.worst.as_ptr().cast()
+    })
+}
+
+/// 1台だけ、2週間の経過を計算する。`every_s` 秒おきに記録し、記録の数を返す。
+/// 中身は [`race_trace`] と [`race_one_worst`] で読む。
+#[no_mangle]
+pub extern "C" fn race_one(x: usize, y: usize, every_s: f64) -> usize {
+    with_race(|r| {
+        let case = r.field.case_at(x, y);
+        let mut racer = Racer::new(&r.rules, &case);
+        r.one_worst = r.diary.days.windows(2)
+            .map(|w| racer.day(&r.rules, &case, &r.diary.moments[w[0] as usize..w[1] as usize]))
+            .collect();
+        // もう一度、最初から。こんどは途中の値を書きとめる
+        let mut racer = Racer::new(&r.rules, &case);
+        r.trace.clear();
+        let (mut now_s, mut next_s) = (0.0, 0.0);
+        for m in &r.diary.moments {
+            racer = racer.step(&r.rules, &case, m);
+            now_s += m.dt_s as f64;
+            if now_s < next_s { continue; }
+            next_s = now_s + every_s;
+            let [a, b, c, d] = racer.guesses();
+            r.trace.push([(now_s / 86_400.0) as f32, racer.truth.soc, a, b, c, d]);
+        }
+        r.trace.len()
+    })
+}
+
+/// [`race_one`] の記録の番地。1つにつき、日、ほんとうの残量、4つの推定の、6つずつ。
+#[no_mangle]
+pub extern "C" fn race_trace() -> *const f32 { with_race(|r| r.trace.as_ptr().cast()) }
+
+/// [`race_one`] の、日ごとのいちばんの外れの番地。1日につき、推定ごとの4つずつ。
+#[no_mangle]
+pub extern "C" fn race_one_worst() -> *const f32 { with_race(|r| r.one_worst.as_ptr().cast()) }

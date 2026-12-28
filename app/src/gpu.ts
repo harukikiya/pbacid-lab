@@ -77,12 +77,14 @@ export async function compile(device: GPUDevice, code: string): Promise<GPUShade
  *
  * CPUから読めるバッファ（MAP_READ）は、計算には使えない決まり。
  * そこで読むためのバッファを別に作り、GPUに写してもらってから開く。
+ *
+ * `from` は、何バイト目から写すか。大きな結果の一部だけが要るときに使う。
  */
-export async function readBack(device: GPUDevice, source: GPUBuffer, bytes = source.size) {
+export async function readBack(device: GPUDevice, source: GPUBuffer, bytes = source.size, from = 0) {
   const usage = GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST;
   const copy = device.createBuffer({ size: bytes, usage });
   const encoder = device.createCommandEncoder();
-  encoder.copyBufferToBuffer(source, 0, copy, 0, bytes);
+  encoder.copyBufferToBuffer(source, from, copy, 0, bytes);
   device.queue.submit([encoder.finish()]);
   await copy.mapAsync(GPUMapMode.READ); // 頼んだ仕事が全部終わるまで、ここで待つ
   // 開いた範囲は destroy すると読めなくなるので、slice で写しを取る

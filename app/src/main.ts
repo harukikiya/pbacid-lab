@@ -4,6 +4,7 @@
 //   gpu.ts           WebGPUの準備
 //   volume/view.ts   見方1: 電池の中をのぞく
 //   fleet/view.ts    見方2: 始動できる境目の地図
+//   estimate/view.ts 見方3: 残量を当てる
 //
 // 流れは start を上から読めばよい。
 //   GPUを開く → 見方を用意する → 見ているほうの frame を、画面の書きかえのたびに呼ぶ
@@ -11,6 +12,7 @@
 import "./style.css"; // Viteでは、CSSも import でつなぐ
 import { startCheck } from "./check";
 import { Core } from "./core";
+import { startEstimateView } from "./estimate/view";
 import { startFleetView } from "./fleet/view";
 import { openGpu } from "./gpu";
 import { $, choice } from "./ui";
@@ -58,10 +60,11 @@ function watchTheme(views: View[]) {
 
 async function start() {
   const device = await prepareGpu();
-  // 地図の計算と立体の計算が同じメモリを取り合わないよう、計算係は1人ずつ
+  // 3つの見方の計算が同じメモリを取り合わないよう、計算係は1人ずつ
   const views: Record<string, View> = {
     inside: await startVolumeView(await Core.create(), device),
     map: await startFleetView(await Core.create(), device),
+    estimate: await startEstimateView(await Core.create(), device),
   };
   watchTheme(Object.values(views));
   startCheck(device);

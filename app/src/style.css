@@ -76,11 +76,16 @@ button:disabled { opacity: .45; cursor: default; }
 .pick button { flex: 1 1 auto; padding-inline: 8px; }
 .pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .pick.small button { font-size: 14px; }
+/* 日本語はどの文字の間でも折り返すので、keep-all で止め、HTMLの wbr の所だけにする */
+#tabs button { word-break: keep-all; }
 header .pick button { background: transparent; border-color: #ffffff66; color: #fff; }
 header .pick button[aria-pressed="true"] { background: #fff; border-color: #fff; color: #0e3d7e; }
 
 /* 図とつまみ。広い画面では左右に並べる */
 main { padding-block: 14px 48px; }
+/* 見方を切りかえると住所（#map など）が変わり、ブラウザはその場所まで画面を送る。
+   上のタブが隠れないよう、行き先を手前にずらす */
+main > section { scroll-margin-top: 100vh; }
 .cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 860px) {
   .cols { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
@@ -141,6 +146,57 @@ summary { padding: 12px 0; min-height: 44px; cursor: pointer; }
 #one-chart text { font: 13px system-ui, sans-serif; fill: var(--muted); }
 #one-chart .volt { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
 #one-chart .pass { fill: none; stroke: var(--dead); stroke-width: 2; stroke-dasharray: 5 4; }
+
+/* 残量を当てる。4枚の地図を2×2に並べ、左に縦軸、下に横軸の名前を置く */
+#race-usage { margin-bottom: 10px; }
+.race-board { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 6px; font-size: 13px; line-height: 1.25; }
+.race-board p { display: flex; justify-content: space-between; gap: 6px; margin: 0; }
+.race-board b { text-align: center; }
+/* 縦軸の名前は縦書き。上が大きい値になるように、HTMLでは大きい値から書いてある */
+.race-board .side { writing-mode: vertical-rl; }
+.race-board .base { grid-column: 2; }
+#race-maps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; }
+#race-maps figure { margin: 0; }
+#race-maps figcaption { display: flex; justify-content: space-between; gap: 4px; min-height: 1.5em; }
+#race-maps figure div { position: relative; aspect-ratio: 1; }
+#race-maps canvas { touch-action: pan-y; cursor: crosshair; border-radius: 4px; }
+.pin { position: absolute; width: 14px; height: 14px; transform: translate(-50%, 50%); border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #14161a; pointer-events: none; }
+#estimate .scale { margin: 10px 0 4px 28px; }
+/* 地図と同じ、真ん中から平方根で濃くなる色。5ポイントが、端までの半分の濃さになる */
+#estimate .scale i { background: linear-gradient(90deg, var(--thin), color-mix(in srgb, var(--thin) 71%, var(--even)) 25%, color-mix(in srgb, var(--thin) 35%, var(--even)) 44%, var(--even) 50%, color-mix(in srgb, var(--thick) 35%, var(--even)) 56%, color-mix(in srgb, var(--thick) 71%, var(--even)) 75%, var(--thick)); }
+#race-pages { margin-top: 12px; }
+#race-one { font-weight: 600; margin-bottom: 2px; }
+#race-day { margin-bottom: 4px; }
+/* 推定ごとの外れ。棒は真ん中から、少なめなら左、多めなら右へ伸びる */
+#race-rows { display: grid; gap: 4px; }
+#race-rows button { display: grid; grid-template-columns: 8.2em minmax(0, 1fr) 3.4em; gap: 8px; align-items: center; text-align: left; padding-inline: 10px; }
+#race-rows button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#race-rows b { text-align: right; font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 12px; background: linear-gradient(var(--edge), var(--edge)) center / 1px 100% no-repeat; }
+.track i { position: absolute; inset-block: 0; border-radius: 3px; }
+.track .more { background: var(--thick); }
+.track .less { background: var(--thin); }
+.lines { display: flex; gap: 18px; margin: 12px 0 2px; font-size: 14px; }
+.lines span::before { content: ""; display: inline-block; width: 20px; height: 3px; margin-right: 6px; vertical-align: 4px; background: var(--fg); }
+.lines .guess::before { background: var(--accent); }
+#race-chart { touch-action: pan-y; }
+#race-chart svg { display: block; width: 100%; height: auto; }
+#race-chart text { font: 13px system-ui, sans-serif; fill: var(--muted); }
+#race-chart path { fill: none; }
+#race-chart .grid { stroke: var(--edge); }
+#race-chart .day { fill: var(--edge); opacity: .45; }
+#race-chart .truth { stroke: var(--fg); stroke-width: 2; }
+#race-chart .guess { stroke: var(--accent); stroke-width: 2; }
+#race-chart .cursor { stroke: var(--muted); stroke-dasharray: 3 3; }
+.axes { display: grid; gap: 8px; }
+.axes label { display: grid; grid-template-columns: 3em minmax(0, 1fr); align-items: center; }
+/* 文字が16pxより小さいと、iPhoneは選ぶときに画面を拡大してしまう */
+select { font: inherit; font-size: 16px; min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--edge); background: var(--card); color: var(--fg); }
+#race-errors { display: grid; gap: 0 24px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+/* 結果の棒。長さは --v（ポイント）で決め、23ポイントで端に届く */
+.score { display: grid; gap: 12px 20px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); margin: 0 0 8px; }
+.score dt { font-weight: 600; }
+.score dd { margin: 0; font-size: 14px; line-height: 1.35; padding-bottom: 6px; background: linear-gradient(var(--accent), var(--accent)) 0 100% / calc(var(--v) / 23 * 100%) 5px no-repeat; margin-bottom: 4px; }
 
 /* GPUとCPUの比べっこ */
 .race { margin-top: 24px; padding: 4px 16px 16px; border: 1px solid var(--edge); border-radius: 14px; background: var(--card); }

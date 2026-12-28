@@ -16,6 +16,9 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
 - **WebGPUで見る鉛蓄電池**: 電解液を数十万マスの立体のまま計算し、好きな所で切って
   濃さの偏りを見る。もう1つは、気温と最初の残量だけが違う26万台を1年ぶん計算し、
   始動できる境目を地図にする。
+- **残量の推定くらべ**: シミュレーターを正解役にして、4つの推定（電流の積算、休んだ電圧で
+  直す、オブザーバ、EKF）を競わせる。センサーのずれや電池の古さを変えた6.6万台で、
+  どの推定がどんな条件で外れるかを地図にする。
 - **6つの現象**: 寒い朝の始動、暗電流の放置、ちょい乗り、サルフェーション、成層化、
   弱いセル。1つの現象に絞り、条件を変えると結果がその場で変わる。
 
@@ -26,11 +29,12 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/patterns/       現象を1つに絞った計算（6つ、patterns.html の参照実装）
   src/volume.rs       立体の電解液（app の見方1の参照実装）
   src/fleet.rs        電池の大群（app の見方2の参照実装）
+  src/estimate/       残量の推定くらべ（app の見方3の参照実装）
   src/measured.rs     公開データに合わせた係数の組と、実測とのずれ
   data/               公開データの抜き書き（出典とライセンスは data/README.md）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
-  examples/           CLIデモ（クランキング→OCV収束）
+  examples/           CLIデモ（クランキング→OCV収束、推定器の調整など）
 crates/pbacid-wasm/   Rustの計算をブラウザから呼ぶ窓口（計算は書かない）
 app/                  WebGPUで見る鉛蓄電池（TypeScript＋WGSL＋Vite、読む順番は app/README.md）
 web/                  GitHub Pages用静的サイト（1ファイルずつ完結）
@@ -47,6 +51,7 @@ docs/principles.md    原理ドキュメント
 cargo test                       # ユニットテスト＋doctest
 cargo run --example cranking_ocv # CLIデモ
 cargo run --example patterns     # CLIデモ（6つの現象の要点）
+cargo run --release --example tune_estimators  # 推定器の調整を選んだ表
 cargo run --example measured     # CLIデモ（実測とのずれと、合わせた係数）
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
@@ -71,9 +76,12 @@ rustup target add wasm32-unknown-unknown
    順がやさしい。Rustを1つ写したら、JSの同じ名前の節を写して数字を見比べる
 7. `app/` — 計算（Rust）、GPU（WGSL）、画面（TypeScript）を別のファイルに分けた版。
    `app/README.md` の順に読む
-8. `crates/pbacid-core/src/measured.rs` — 実測データから係数を求める。`cell.rs` の
+8. `crates/pbacid-core/src/estimate/` — 残量の推定。`mod.rs` の先頭に、読む順番と全体の図がある。
+   `truth.rs`（正解役）→ `belief.rs`（推定器が信じている電池）の違いをつかんでから、
+   `coulomb` → `rest_ocv` → `observer` → `kalman` と、短い順に写す
+9. `crates/pbacid-core/src/measured.rs` — 実測データから係数を求める。`cell.rs` の
    「二段の回復」を、逆向きにたどって抵抗と時定数を出す
-9. 発展課題（下記TODO）から1つ選んで実装する
+10. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
 
@@ -94,6 +102,7 @@ rustup target add wasm32-unknown-unknown
 
 - 係数や物理量を「実測値」「製品仕様」のように書かない。根拠のない数値を足さない。
 - モデルの前提・省略事項の明記を消さない。
+- 推定器に、正解役だけが知っていること（ほんとうの容量、表面電荷など）を渡さない。
 - テストを弱めて通す変更をしない。物理的妥当性（単調性・保存則・収束）を守る。
 
 ### TODO（育成候補、優先順）
@@ -114,6 +123,9 @@ rustup target add wasm32-unknown-unknown
    残りは、充電を繰り返したときのバランス崩れ。
 7. `web/simulator.html` の格子は、長く放電すると比重がマイナスになる（硫酸の出入りが
    SOCと無関係なため）。`app/` の見方1は別の式なので、水を下回らない。
+8. 残量の推定（`estimate/`）: 気温の変化、電流計の倍率のずれ、測る値の刻み、満充電を見つけて
+   100%に合わせ直す処理を足す。いまは推定器に正解と同じOCVの直線と分極の式を渡しているので、
+   これも別の近似に置きかえると、実物に近い外れになる。
 
 ## ライセンス
 
