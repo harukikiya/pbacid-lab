@@ -26,6 +26,18 @@ export type MapRange = { size: number; coldC: number; hotC: number; lowSoc: numb
 /** 1日ぶんの記録。朝の残量と、始動したときの電圧。 */
 export type Morning = { soc: number; volt: number };
 
+/** 推定くらべの、車の使い方の数。Rustの `Usage::ALL` と同じ。 */
+export const RACE_USAGES = 3;
+
+/** ずれの範囲と、ふつうの大きさ。Rustの `estimate::Range` と同じ。 */
+export type Range = { low: number; high: number; usual: number };
+
+/** 推定器の調整のうち、画面で変えられる4つ。単位は人が読みやすいもの。 */
+export type RaceTuning = { restMin: number; observerH: number; observerI: number; kalmanMv: number };
+
+/** 1台の経過の1点。`guesses` は4つの推定の残量。 */
+export type RacePoint = { day: number; truth: number; guesses: number[] };
+
 // WASMが外へ出している関数の一覧。型はTypeScriptの検査のためだけにあり、
 // 実物と合っているかは調べてくれない。Rust側を変えたら、ここも手で直す。
 // 真偽値は 0 か 1 で渡し、番地は number で返ってくる
@@ -49,6 +61,21 @@ type Exports = {
   fleet_run(): number;
   fleet_one(x: number, y: number): number;
   fleet_history(x: number, y: number, days: number): number;
+  race_new(): void;
+  race_usage(usage: number): void;
+  race_axes(size: number, xAxis: number, yAxis: number): void;
+  race_base(index: number, value: number): void;
+  race_tune(restSpanS: number, observerP: number, observerI: number, kalmanSlowV: number): void;
+  race_ranges(): number;
+  race_rules(): number;
+  race_field(): number;
+  race_moments(): number;
+  race_days(): number;
+  race_start(): void;
+  race_day(day: number): number;
+  race_one(x: number, y: number, everyS: number): number;
+  race_trace(): number;
+  race_one_worst(): number;
 };
 
 /** 本体のファイルはページに埋め込んであるので、文字列から元に戻す。 */
@@ -58,7 +85,7 @@ function wasmBytes(): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(text, (c) => c.charCodeAt(0));
 }
 
-/** 立体の電解液と電池の大群を、1つずつ持つ計算係。 */
+/** 立体の電解液、電池の大群、残量の推定くらべを、1つずつ持つ計算係。 */
 export class Core {
   /**
    * WASMを読み込んで使えるようにする。
@@ -74,6 +101,7 @@ export class Core {
   // 配列の長さは番地からは分からないので、こちらで覚えておく
   private shape: Shape = { nx: 0, ny: 0, nz: 0 };
   private mapSize = 0;
+  private raceSize = 0;
 
   private constructor(private readonly rust: Exports) {}
 
@@ -163,5 +191,65 @@ export class Core {
     // [残量0, 電圧0, 残量1, 電圧1, …] と並んでいるのを、1日ずつの組にする
     const flat = this.floats(this.rust.fleet_history(x, y, days), days * 2);
     return Array.from({ length: days }, (_, d) => ({ soc: flat[d * 2], volt: flat[d * 2 + 1] }));
+  }
+
+  // ===== 残量の推定くらべ =====
+
+  /** 作り直す。使い方は通勤、ずれはふつうの大きさ、調整は選んだ値。 */
+  newRace() { this.rust.race_new(); }
+
+  /** 車の使い方を選ぶ。0が通勤、1が配達、2が置きっぱなし。 */
+  setRaceUsage(usage: number) { this.rust.race_usage(usage); }
+
+  /** 地図の一辺の台数と、横軸、縦軸にするずれの番号（0〜6）。 */
+  setRaceAxes(size: number, xAxis: number, yAxis: number) {
+    this.raceSize = size;
+    this.rust.race_axes(size, xAxis, yAxis);
+  }
+
+  /** 軸に選ばなかったずれの大きさを1つ変える。 */
+  setRaceBase(index: number, value: number) { this.rust.race_base(index, value); }
+
+  /** 推定器の調整を変える。Rustの式が使う単位（秒とV）に直して渡す。 */
+  tuneRace(t: RaceTuning) {
+    this.rust.race_tune(t.restMin * 60, 1 / (t.observerH * 3600), t.observerI, t.kalmanMv / 1000);
+  }
+
+  /** 7つのずれの範囲。 */
+  raceRanges(): Range[] {
+    const flat = this.floats(this.rust.race_ranges(), 7 * 3);
+    return Array.from({ length: 7 }, (_, i) => ({
+      low: flat[i * 3], high: flat[i * 3 + 1], usual: flat[i * 3 + 2],
+    }));
+  }
+
+  /** GPUへ送る決まり。Rustの `Rules`（28個）に `Field`（21個）を続けた、race.wgsl の Rules の並び。 */
+  raceRules() {
+    return new Float32Array([
+      ...this.floats(this.rust.race_rules(), 28), ...this.floats(this.rust.race_field(), 21),
+    ]);
+  }
+
+  /** 各日の最初の刻みの番号（14日ぶん）と、最後に刻みの総数。 */
+  raceDays() { return new Uint32Array(this.rust.memory.buffer, this.rust.race_days(), 15); }
+
+  /** 刻みの列。1刻みにつき9つ。 */
+  raceMoments() { return this.floats(this.rust.race_moments(), this.raceDays()[14] * 9); }
+
+  /** CPUで計算する準備。続けて `raceDay` を0日目から順に呼ぶ。 */
+  startRace() { this.rust.race_start(); }
+
+  /** CPUで1日ぶん進め、その日いちばんの外れを返す。1台につき、推定ごとの4つずつ。 */
+  raceDay(day: number) { return this.floats(this.rust.race_day(day), this.raceSize ** 2 * 4); }
+
+  /** 1台の2週間。`points` は20分おきの経過、`worst` は日ごと、推定ごとのいちばんの外れ。 */
+  raceOne(x: number, y: number) {
+    const count = this.rust.race_one(x, y, 1200);
+    const flat = this.floats(this.rust.race_trace(), count * 6);
+    const points: RacePoint[] = Array.from({ length: count }, (_, i) => ({
+      day: flat[i * 6], truth: flat[i * 6 + 1], guesses: [...flat.subarray(i * 6 + 2, i * 6 + 6)],
+    }));
+    const days = this.floats(this.rust.race_one_worst(), 14 * 4);
+    return { points, worst: Array.from({ length: 14 }, (_, d) => [...days.subarray(d * 4, d * 4 + 4)]) };
   }
 }
