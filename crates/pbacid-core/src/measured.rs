@@ -38,6 +38,8 @@
 
 use crate::cell::{Battery, BatteryParams};
 
+pub mod crank;
+
 /// 実測データの本文。出典と間引き方は `data/README.md`。
 pub mod data {
     /// 電池2のGITT（0.85Aで1時間放電、2時間休止の繰り返し）。係数を合わせるのに使う。
