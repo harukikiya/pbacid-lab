@@ -37,6 +37,7 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/measured/crank.rs  始動の200Aと気温の効きを、実測に合わせる
   src/measured/rated.rs  寒さの式を、始動用36機種の公称値で確かめる
   src/measured/page.rs   web/measured.html に埋める数字を作る
+  src/pinn/           PINN（式を守らせて学習するネット）で、硫酸の広がる速さを実測から当てる
   data/               公開データの抜き書き（出典とライセンスは data/README.md）
   src/acid.rs         硫酸の抵抗率と気温（寒さの式の土台になる、1934年の測定）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
@@ -62,6 +63,7 @@ cargo run --release --example tune_estimators  # 推定器の調整を選んだ�
 cargo run --release --example winters  # 何年目の冬に始動できなくなるかの表
 cargo run --example measured     # CLIデモ（実測とのずれと、合わせた係数）
 cargo run --example measured_page  # web/measured.html に埋める数字を1行で書き出す
+cargo run --release --example pinn  # PINNと普通の合わせ方を比べる（20秒ほど）
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
 
@@ -91,7 +93,10 @@ rustup target add wasm32-unknown-unknown
 9. `crates/pbacid-core/src/measured.rs` — 実測データから係数を求める。`cell.rs` の
    「二段の回復」を、逆向きにたどって抵抗と時定数を出す。続けて `measured/crank.rs` を
    読むと、同じ考え方で、始動の抵抗と気温の効きが出る。結果の図は `web/measured.html`
-10. 発展課題（下記TODO）から1つ選んで実装する
+10. `crates/pbacid-core/src/pinn/` — ニューラルネットを、微分から学習まで外部の道具なしで
+    書いたもの。`mod.rs` の先頭に、結論と読む順番がある。`gap.rs`（式と普通の解き方）を
+    写してから `net.rs`、`train.rs` へ進むと、PINNが何を肩代わりしているかが見える
+11. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
 
