@@ -36,6 +36,8 @@ use pbacid_core::fleet::{self, Climate, Common, Habit, Map};
 use pbacid_core::volume::{self, Rates, Shape, Volume};
 use std::cell::RefCell;
 
+mod pinn;
+
 /// 大群の地図と、いまの使い方から決まる値。
 struct Fleet {
     map: Map,
