@@ -7,8 +7,9 @@
 //! |---|---|---|
 //! | [`vrla_17ah`] | 密閉型 17Ah（太陽光の家庭用） | 0.5〜1.5Aの放電と、そのあとの休止。2.5A以上は既定値より悪い |
 //! | [`agm_92ah_crank`] | 車載AGM 92Ah | 100A前後を10秒まで。残量50〜80% |
+//! | [`crank::sli_15ah_crank`] | 始動用 15Ah | 200Aを3秒。25〜−15℃、満充電の近く |
 //!
-//! 2つに分けたのは、**同じ式のまま両方には合わせられない**ため。式は分極を「電流×抵抗」と
+//! 3つに分けたのは、**同じ式のまま全部には合わせられない**ため。式は分極を「電流×抵抗」と
 //! するが、実測の分極は電流ほどには増えない。92Ahの表では、5Aのとき約7.4mΩ、100Aのとき
 //! 約2.5mΩで、3分の1になる（テスト `polarization_does_not_grow_like_the_current`）。
 //!
@@ -21,12 +22,13 @@
 //!   増えるのは空に近づいてから（`data/` の `ohmic_mohm` と `r_s_mohm`）。
 //! - OCVが直線。実測は少しS字で、空の手前で急に落ちる。直線とのずれは最大0.12V。
 //! - Peukertの補正が残量そのものを余計に減らす。0.5〜3Aでは、そのような減り方は見えない。
+//! - 寒さでオーム抵抗が増えすぎる。25℃から−15℃で3.9倍になるが、始動用15Ahでは1.7倍
+//!   だった。詳しくは [`crank`]。
 //!
 //! ## このデータから決まらない係数
 //!
 //! 次の係数は、使ったデータに手がかりがない。既定値のまま残してあり、実測に基づかない。
 //!
-//! - 気温の効き（[`crate::cell::Battery::internal_resistance_ohm`] の中の 0.034）
 //! - 充電効率、自己放電、サルフェーション、成層化
 //! - [`agm_92ah_crank`] のOCV、Peukert指数、分の単位の分極
 //!
@@ -34,13 +36,13 @@
 //!
 //! [`Sample`] と [`parse`]（データの形）→ [`replay`]（実測の電流を流し直す）→
 //! [`rms_error_v`]（ずれの測り方）→ [`fit_ocv`]・[`fit_polarization`]（係数の求め方）→ 係数の組。
-//! 動かすのは `cargo run --example measured`。
+//! 始動の大電流は、続けて [`crank`] を読む。動かすのは `cargo run --example measured`。
 
 use crate::cell::{Battery, BatteryParams};
 
 pub mod crank;
 
-/// 実測データの本文。出典と間引き方は `data/README.md`。
+/// 実測データの本文。出典と間引き方は `data/README.md`。始動の分は [`crank::PULSES`]。
 pub mod data {
     /// 電池2のGITT（0.85Aで1時間放電、2時間休止の繰り返し）。係数を合わせるのに使う。
     pub const GITT_BATTERY2: &str = include_str!("../data/bboxx-17ah/gitt_battery2.csv");
