@@ -13,3 +13,8 @@ authors = ["harukikiya"]
 [profile.release]
 lto = true
 strip = true
+
+# テストも最適化して動かす。PINNの学習（pinn/train.rs）は、最適化なしだと何分もかかるため。
+# 桁あふれなどの検査は、テストの既定のまま入っている
+[profile.test]
+opt-level = 3
