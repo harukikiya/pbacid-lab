@@ -20,17 +20,21 @@ use super::*;
 /// |---|---|
 /// | `gitt` | 密閉型17Ah、電池1の休み休みの放電。`t` は時間 (h) |
 /// | `runs` | 密閉型17Ah、一定電流の放電7回。`ah` は取り出した量 (Ah) |
-/// | `agm` | 車載AGM 92Ah、残量50〜80%で平均した `[電流 (A), 分極の電圧 (mV)]` |
+/// | `agm` | 車載AGM 92Ah、残量50〜80%で平均した `[電流 (A), 測った分極 (mV), 比例の式, 伸びが鈍る式]` |
 /// | `crank` | 始動用15Ah、気温ごとの200A・3秒 |
+/// | `rated` | 27℃を1とした、0℃と−18℃の始動電流。`all` が36機種の公称値、`d` と `f` が計算 |
 ///
-/// どれも `v` が実測、`d` が既定の係数、`f` が合わせた係数の電圧 (V)。
+/// `gitt`、`runs`、`crank` は、どれも `v` が実測、`d` が直す前の式、`f` が直した式の電圧 (V)。
+/// 放電では、2つの式を同じ測定に合わせてある。始動では、25℃の抵抗と分極がほぼ同じになる
+/// 係数で、寒さの式だけを替えてある。
 pub fn page_data() -> String {
     format!(
-        "{{\"gitt\":{},\"runs\":[{}],\"agm\":[{}],\"crank\":[{}]}}",
+        "{{\"gitt\":{},\"runs\":[{}],\"agm\":[{}],\"crank\":[{}],\"rated\":{}}}",
         gitt_json(),
         constant_current_runs().iter().map(|run| run_json(run)).collect::<Vec<_>>().join(","),
         agm_json(),
         [25.0, 15.0, 5.0, -5.0, -15.0].map(crank_json).join(","),
+        rated_json(),
     )
 }
 
@@ -40,11 +44,11 @@ fn list(values: impl IntoIterator<Item = f64>, digits: usize) -> String {
     format!("[{}]", texts.join(","))
 }
 
-/// 休み休みの放電（電池1）。`rms` は `[既定, 合わせた]` のずれ (mV)。
+/// 休み休みの放電（電池1）。`rms` は `[直す前, 直した式]` のずれ (mV)。
 fn gitt_json() -> String {
     let samples = parse(data::GITT_BATTERY1);
-    let before = replay(&automotive_scaled_to(VRLA_CAPACITY_AH), 1.0, &samples);
-    let after = replay(&vrla_17ah_proportional(), 1.0, &samples);
+    let before = replay(&vrla_17ah_proportional(), 1.0, &samples);
+    let after = replay(&vrla_17ah(), 1.0, &samples);
     let rms = |v: &[f64]| rms_error_v(v, &samples, 0.0) * 1e3;
     format!(
         "{{\"rms\":{},\"t\":{},\"v\":{},\"d\":{},\"f\":{}}}",
@@ -65,8 +69,8 @@ fn run_json(run: &[Sample]) -> String {
         let rms = rms_error_v(&replay(p, soc, part), part, 7200.0) * 1e3;
         (rms, replay(p, soc, run))
     };
-    let (rms_before, before) = one(&automotive_scaled_to(VRLA_CAPACITY_AH));
-    let (rms_after, after) = one(&vrla_17ah_proportional());
+    let (rms_before, before) = one(&vrla_17ah_proportional());
+    let (rms_after, after) = one(&vrla_17ah());
     format!(
         "{{\"a\":{:.1},\"rms\":{},\"ah\":{},\"v\":{},\"d\":{},\"f\":{}}}",
         mean_current_a(run),
@@ -85,7 +89,12 @@ fn agm_json() -> String {
         .map(|amps| {
             let same: Vec<&PulseRow> = rows.iter().filter(|r| r.current_a == amps).collect();
             let ohm = same.iter().map(|r| r.short_ohm + r.long_ohm).sum::<f64>() / same.len() as f64;
-            list([amps, amps * ohm * 1e3], 0)
+            let calculated = |p: BatteryParams| {
+                let ohm = p.polarization_fast_resistance_ohm + p.polarization_resistance_ohm;
+                p.settled_polarization_v(amps, ohm) * 1e3
+            };
+            let sets = [agm_92ah_proportional(), agm_92ah()].map(calculated);
+            list([amps, amps * ohm * 1e3, sets[0], sets[1]], 0)
         })
         .join(",")
 }
@@ -98,8 +107,8 @@ fn crank_json(temperature_c: f64) -> String {
     let all: Vec<crank::Pulse> =
         crank::pulses().into_iter().filter(|p| p.temperature_c == temperature_c).collect();
     let near: Vec<&crank::Pulse> = all.iter().filter(|p| p.is_near_full()).collect();
-    let fitted = crank::sli_15ah_same_rate(temperature_c);
-    let built_in = crank::sli_15ah_before(temperature_c);
+    let after = crank::sli_15ah_crank(temperature_c);
+    let before = crank::sli_15ah_before(temperature_c);
 
     // 1回ごとの10点を、時刻をそろえて平均する
     let mean = |curve: &dyn Fn(&crank::Pulse) -> [f64; 10]| {
@@ -111,12 +120,23 @@ fn crank_json(temperature_c: f64) -> String {
          \"ah\":{},\"ev\":{},\"ed\":{},\"ef\":{}}}",
         near.iter().map(|p| p.rest_v).sum::<f64>() / near.len() as f64,
         mean(&|p| p.load_v),
-        mean(&|p| crank::predict_v(&built_in, p)),
-        mean(&|p| crank::predict_v(&fitted, p)),
+        mean(&|p| crank::predict_v(&before, p)),
+        mean(&|p| crank::predict_v(&after, p)),
         list(all.iter().map(|p| p.before_ah), 2),
         list(all.iter().map(|p| p.load_v[9]), 3),
-        list(all.iter().map(|p| crank::predict_v(&built_in, p)[9]), 3),
-        list(all.iter().map(|p| crank::predict_v(&fitted, p)[9]), 3),
+        list(all.iter().map(|p| crank::predict_v(&before, p)[9]), 3),
+        list(all.iter().map(|p| crank::predict_v(&after, p)[9]), 3),
+    )
+}
+
+/// 気温3つでの始動電流の比。`[0℃, −18℃]` の組。
+fn rated_json() -> String {
+    let pair = |r: [f64; 2]| list(r, 3);
+    format!(
+        "{{\"all\":[{}],\"d\":{},\"f\":{}}}",
+        rated::rated_ratios().into_iter().map(pair).collect::<Vec<_>>().join(","),
+        pair(rated::calculated_ratios(crank::sli_15ah_before)),
+        pair(rated::calculated_ratios(crank::sli_15ah_crank)),
     )
 }
 
