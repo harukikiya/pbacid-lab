@@ -76,6 +76,8 @@ button:disabled { opacity: .45; cursor: default; }
 .pick button { flex: 1 1 auto; padding-inline: 8px; }
 .pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .pick.small button { font-size: 14px; }
+/* 日本語はどの文字の間でも折り返すので、keep-all で止め、HTMLの wbr の所だけにする */
+#tabs button { word-break: keep-all; }
 header .pick button { background: transparent; border-color: #ffffff66; color: #fff; }
 header .pick button[aria-pressed="true"] { background: #fff; border-color: #fff; color: #0e3d7e; }
 
