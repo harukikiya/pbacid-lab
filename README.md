@@ -31,6 +31,7 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/fleet.rs        電池の大群（app の見方2の参照実装）
   src/estimate/       残量の推定くらべ（app の見方3の参照実装）
   src/measured.rs     公開データに合わせた係数の組と、実測とのずれ
+  src/measured/crank.rs  始動の200Aと気温の効きを、実測に合わせる
   data/               公開データの抜き書き（出典とライセンスは data/README.md）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
@@ -80,7 +81,8 @@ rustup target add wasm32-unknown-unknown
    `truth.rs`（正解役）→ `belief.rs`（推定器が信じている電池）の違いをつかんでから、
    `coulomb` → `rest_ocv` → `observer` → `kalman` と、短い順に写す
 9. `crates/pbacid-core/src/measured.rs` — 実測データから係数を求める。`cell.rs` の
-   「二段の回復」を、逆向きにたどって抵抗と時定数を出す
+   「二段の回復」を、逆向きにたどって抵抗と時定数を出す。続けて `measured/crank.rs` を
+   読むと、同じ考え方で、始動の抵抗と気温の効きが出る
 10. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
@@ -113,10 +115,10 @@ rustup target add wasm32-unknown-unknown
    Web側から呼ぶ（wasm-bindgen導入は要否を検討してから）。原型ではJSに同じ式を置いた。
 2. 拡散グリッドの勾配指標と緩和時定数τの連動（`set_relaxation_tau_s` は用意済み）。
 3. WebGPU側で成層化もコンピュート化（現状は拡散のみGPU、成層化はJS）。
-4. 実測データとの比較: `measured.rs` に、密閉型17Ahの放電と休止、車載AGM 92Ahの抵抗の表を
-   入れた。残りは、始動の電圧波形と気温の効き（候補は
-   [始動用15Ahに200Aを3秒流した公開データ](https://doi.org/10.5281/zenodo.17459188)、CC BY 4.0）と、
-   電流が増えるほど伸びが鈍る分極の式。
+4. 実測データとの比較: `measured.rs` に、密閉型17Ahの放電と休止、車載AGM 92Ahの抵抗の表、
+   始動用15Ahの200A・3秒を入れた。残りは、本体の気温の傾き（0.034）を見直すかどうかと、
+   電流が増えるほど伸びが鈍る分極の式。気温の傾きは `patterns.html` と `simulator.html` の
+   JSにも同じ数があるので、変えるなら3か所そろえる。
 5. サルフェーションと容量劣化: `patterns/sulfation.rs` に簡易モデルを入れた。
    残りは、硬くなる時定数を実測に合わせること、放置と走行の計算に組み込むこと。
 6. セル間ばらつき: `patterns/weak_cell.rs` に放電側を入れた。
@@ -129,4 +131,5 @@ rustup target add wasm32-unknown-unknown
 
 ## ライセンス
 
-MIT（LICENSE参照）
+MIT（LICENSE参照）。`crates/pbacid-core/data/` の実測データは、出典ごとの条件に従う
+（同じフォルダの README.md）。
