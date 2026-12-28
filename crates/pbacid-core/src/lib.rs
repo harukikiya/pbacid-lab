@@ -55,6 +55,7 @@
 
 pub mod cell;
 pub mod diffusion;
+pub mod estimate;
 pub mod fleet;
 pub mod patterns;
 pub mod volume;
