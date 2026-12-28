@@ -81,11 +81,18 @@ pub struct BatteryParams {
     pub resistance_base_ohm: f64,
     /// 寒さで内部抵抗が増える式。
     pub cold: ColdLaw,
+    /// 分極の伸びが鈍り始める電流 (A)。
+    ///
+    /// これよりずっと小さい電流では、分極は電流に比例する。大きい電流では、電流を2倍に
+    /// しても少ししか増えない。式と理由は [`BatteryParams::settled_polarization_v`]。
+    /// `f64::INFINITY` にすると、どこまでも比例する。
+    pub polarization_knee_a: f64,
     /// 速い分極成分の抵抗 (Ω)（電荷移動など、秒オーダーで緩和）。
+    /// [`polarization_knee_a`](Self::polarization_knee_a) より小さい電流での値。
     pub polarization_fast_resistance_ohm: f64,
     /// 速い分極成分の時定数 (秒)。
     pub polarization_fast_tau_s: f64,
-    /// 遅い分極成分の抵抗 (Ω)（濃度分極、定常分極電圧 = I × この値）。
+    /// 遅い分極成分の抵抗 (Ω)（濃度分極）。速い成分と同じく、小さい電流での値。
     pub polarization_resistance_ohm: f64,
     /// 遅い分極緩和の時定数 τ (秒)。分〜時間オーダー。
     /// 拡散グリッドと連動させる場合は濃度勾配から実効τを補正できる
@@ -110,6 +117,7 @@ impl BatteryParams {
             specific_gravity_empty: 1.100,
             resistance_base_ohm: 0.006,
             cold: ColdLaw::SameRate(0.034), // 10℃下がるごとに約1.4倍
+            polarization_knee_a: f64::INFINITY,
             polarization_fast_resistance_ohm: 0.002,
             polarization_fast_tau_s: 5.0,
             polarization_resistance_ohm: 0.004,
@@ -118,6 +126,28 @@ impl BatteryParams {
             initial_soc: 0.90,
             temperature_c: 25.0,
         }
+    }
+
+    /// 電流 `current_a` を流し続けたときに、分極が落ち着く電圧 (V)。
+    ///
+    /// ```text
+    /// V = R × I_knee × asinh(I / I_knee)
+    ///
+    /// 電流が小さい  V ≈ R × I                   （比例）
+    /// 電流が大きい  V ≈ R × I_knee × ln(2I / I_knee)  （電流が10倍でも、同じ幅だけ増える）
+    /// ```
+    ///
+    /// `asinh` は、電極反応の速さを表すButler–Volmerの式を、電圧について解くと出てくる形
+    /// （行きと帰りの反応が同じだけ起こりやすい、とした場合）。反応は、少し電圧をかけるだけで
+    /// 指数関数的に速くなる。だから、大きい電流を流すのに、電流ほどには電圧が要らない。
+    ///
+    /// ここでは濃度分極にも同じ形を使う。物理としては別の現象だが、車載AGMの測定では、
+    /// 数秒で育つ分極も、10秒近くかけて育つ分極も、同じ曲がり方をしていた
+    /// （[`crate::measured`]）。
+    pub fn settled_polarization_v(&self, current_a: f64, resistance_ohm: f64) -> f64 {
+        let knee = self.polarization_knee_a;
+        if knee.is_infinite() { return resistance_ohm * current_a; }
+        resistance_ohm * knee * (current_a / knee).asinh()
     }
 }
 
@@ -202,8 +232,8 @@ impl Battery {
     /// 電流 `current_a`（放電正）で `dt_s` 秒進める。
     ///
     /// - SOC: Peukert実効容量で割って積算。充電時は充電効率を掛ける。
-    /// - 分極: `dV_pol/dt = (I·R_pol − V_pol)/τ` の厳密解で更新するので、
-    ///   大きな `dt` でも安定。`I=0` では `V_pol` が指数減衰し、
+    /// - 分極: `dV_pol/dt = (落ち着く電圧 − V_pol)/τ` の厳密解で更新するので、
+    ///   大きな `dt` でも安定。落ち着く電圧は [`BatteryParams::settled_polarization_v`]。`I=0` では `V_pol` が指数減衰し、
     ///   端子電圧はOCVへ漸近する（これがOCV収束）。
     pub fn step(&mut self, current_a: f64, dt_s: f64) {
         if dt_s <= 0.0 { return; }
@@ -217,7 +247,7 @@ impl Battery {
         self.soc = (self.soc - dq_ah / self.params.capacity_ah).clamp(0.0, 1.0);
         // 分極の緩和（速い成分・遅い成分とも1次遅れの厳密解）
         let relax = |v: f64, r: f64, tau: f64| {
-            let target = current_a * r;
+            let target = self.params.settled_polarization_v(current_a, r);
             target + (v - target) * (-dt_s / tau).exp()
         };
         self.polarization_fast_v = relax(
@@ -311,6 +341,21 @@ mod tests {
         assert_eq!(ColdLaw::AcidShare(0.0).factor(-30.0), 1.0);
         // −5℃までは硫酸の式のほうが小さく、−30℃では追いこす
         assert!(acid.factor(-5.0) < same.factor(-5.0) && acid.factor(-30.0) > same.factor(-30.0));
+    }
+
+    #[test]
+    fn polarization_bends_at_the_knee() {
+        let p = BatteryParams { polarization_knee_a: 6.0, ..BatteryParams::automotive_12v() };
+        let v = |a: f64| p.settled_polarization_v(a, 0.01);
+        // 小さい電流では比例する。充電（負の電流）では、符号だけが変わる
+        assert!((v(0.1) / (0.1 * 0.01) - 1.0).abs() < 1e-3);
+        assert_eq!(v(-20.0), -v(20.0));
+        // 大きい電流では、10倍にするたびに増える幅がそろう（比例なら幅も10倍になる）
+        let (first, second) = (v(600.0) - v(60.0), v(6000.0) - v(600.0));
+        assert!((first / second - 1.0).abs() < 0.01, "{first} {second}");
+        // 折れ曲がりを無限に遠ざけると、比例に戻る
+        let straight = BatteryParams { polarization_knee_a: f64::INFINITY, ..p.clone() };
+        assert_eq!(straight.settled_polarization_v(150.0, 0.002), 0.3);
     }
 
     #[test]

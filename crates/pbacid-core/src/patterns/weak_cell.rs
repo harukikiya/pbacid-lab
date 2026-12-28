@@ -56,8 +56,11 @@ impl CellPoint {
 /// 残量 `soc` のセルに電流を流したときの電圧 (V)。
 fn cell_voltage(soc: f64, current_a: f64) -> f64 {
     let p = BatteryParams { initial_soc: soc, ..BatteryParams::automotive_12v() };
-    let polarization = current_a
-        * (p.polarization_fast_resistance_ohm + p.polarization_resistance_ohm);
+    // 流し続けているので、速い分極も遅い分極も落ち着いたあとの値を使う
+    let polarization = p.settled_polarization_v(
+        current_a,
+        p.polarization_fast_resistance_ohm + p.polarization_resistance_ohm,
+    );
     let b = Battery::new(p);
     let pack = b.terminal_voltage_v(current_a) - polarization - exhaustion_drop_v(current_a, soc);
     (pack / CELLS as f64).max(0.0)
