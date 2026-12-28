@@ -37,10 +37,12 @@
 //! [`Sample`] と [`parse`]（データの形）→ [`replay`]（実測の電流を流し直す）→
 //! [`rms_error_v`]（ずれの測り方）→ [`fit_ocv`]・[`fit_polarization`]（係数の求め方）→ 係数の組。
 //! 始動の大電流は、続けて [`crank`] を読む。動かすのは `cargo run --example measured`。
+//! 結果の図は公開ページの `measured.html` にあり、その数字は [`page`] が作る。
 
 use crate::cell::{Battery, BatteryParams};
 
 pub mod crank;
+pub mod page;
 
 /// 実測データの本文。出典と間引き方は `data/README.md`。始動の分は [`crank::PULSES`]。
 pub mod data {
