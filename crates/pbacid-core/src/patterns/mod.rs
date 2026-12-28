@@ -13,6 +13,7 @@
 //! - [`crank_pass_v`] は、始動の合否の目安。DENSOの整備資料にある負荷試験の表。
 //!   試験は「CCAの半分の電流を15秒」なので、ここでの150A×3秒とは条件が違う。
 
+use crate::acid::resistivity_ratio;
 use crate::cell::{Battery, BatteryParams};
 
 pub mod cold_crank;
@@ -33,6 +34,21 @@ pub fn exhaustion_drop_v(current_a: f64, soc: f64) -> f64 {
     if current_a <= 0.0 { return 0.0; }
     let s = soc.clamp(1e-3, 1.0);
     EXHAUSTION_OHM * current_a * (1.0 - s) / s
+}
+
+/// 使うほど下がる分 (V)。[`exhaustion_drop_v`] に、係数と寒さの効きを足した形。
+///
+/// ```text
+/// 係数 × I × (ρ(T)/ρ(25℃))² × 使った量／残り
+/// ```
+///
+/// 寒いと、極板の奥まで電気を通す液も、奥へ染みこむ硫酸も、どちらも動きにくくなる。
+/// 2つの掛け算なので、抵抗率の倍率の2乗とした。始動用15Ahの測定での確かめは
+/// [`crate::measured::crank`]。
+pub fn used_up_drop_v(ohm_at_25c: f64, current_a: f64, soc: f64, temperature_c: f64) -> f64 {
+    if current_a <= 0.0 { return 0.0; }
+    let s = soc.clamp(1e-3, 1.0);
+    ohm_at_25c * current_a * resistivity_ratio(temperature_c).powi(2) * (1.0 - s) / s
 }
 
 /// 負荷試験の合格電圧の表（温度℃, 電圧V）。DENSOの整備資料より。

@@ -5,7 +5,7 @@
 //! 係数を合わせるのに使ったデータと、使っていないデータを分けて出す。当てになるのは
 //! 使っていないほうのずれ。合わせたデータに合うのは当たり前なので。
 
-use pbacid_core::cell::{Battery, BatteryParams, ColdLaw};
+use pbacid_core::cell::BatteryParams;
 use pbacid_core::measured::crank::*;
 use pbacid_core::measured::*;
 
@@ -59,13 +59,15 @@ fn main() {
 fn crank() {
     let used = pulses_for_fitting();
     let shape = fit_shape(&used);
-    let (ohm, slope) = fit_temperature(&used, &shape);
+    let cold = fit_cold(&used, &shape);
     println!("\n始動用15Ah: 200Aを3秒の測定から求めた係数（丸める前）");
-    println!("  オーム抵抗（25℃） {:.1}mΩ、気温の傾き {slope:.4}（本体の式は0.034）", ohm * 1e3);
+    println!("  オーム抵抗（25℃） {:.1}mΩ、うち液の割合 {:.2}", (cold.lead_ohm + cold.acid_ohm) * 1e3, cold.acid_share());
+    println!("  使うほど下がる分 {:.1}mΩ", cold.used_up_ohm * 1e3);
     println!("  速い分極 {:.1}mΩ、{:.2}秒", shape.fast_ohm * 1e3, shape.fast_tau_s);
     println!("  遅い分極 {:.1}mΩ、{:.0}秒", shape.slow_ohm * 1e3, shape.slow_tau_s);
+    println!("  比べる相手（一定の割合）の傾き {:.4}", fit_temperature(&used, &shape).1);
 
-    println!("\n  3秒後の電圧（V）    実測   合わせた係数   気温の効きだけ本体の式");
+    println!("\n  3秒後の電圧（V）    実測   硫酸の式   一定の割合   直す前");
     for t in [25.0, 15.0, 5.0, -5.0, -15.0] {
         // 2〜11回目と、12回目より後に分ける。−15℃は11回で終わるので、後のほうがない
         for near_full in [true, false] {
@@ -78,25 +80,13 @@ fn crank() {
             let part_name = if near_full { "2〜11回目" } else { "12回目〜 " };
             let used = if near_full && FIT_TEMPS_C.contains(&t) { "[合わせた]" } else { "[使わず]  " };
             println!(
-                "  {used} {t:>3.0}℃ {part_name} {:>5.2}   {:>5.2}          {:>5.2}",
+                "  {used} {t:>3.0}℃ {part_name} {:>5.2}   {:>5.2}      {:>5.2}        {:>5.2}",
                 mean(&|p| p.load_v[9]),
                 mean(&|p| predict_v(&sli_15ah_crank(t), p)[9]),
-                mean(&|p| predict_v(&sli_15ah_crank_with_built_in_temperature(t), p)[9]),
+                mean(&|p| predict_v(&sli_15ah_same_rate(t), p)[9]),
+                mean(&|p| predict_v(&sli_15ah_before(t), p)[9]),
             );
         }
-    }
-
-    println!("\n参考: 既定の45Ahに150Aを3秒流し、気温の傾きだけを替える（残量90%）");
-    println!("  気温   今の式（0.034）   測定から（{TEMPERATURE_SLOPE_PER_C}）");
-    for t in [25.0, 0.0, -15.0] {
-        let volt = |cold: ColdLaw| {
-            let params = BatteryParams { cold, temperature_c: t, ..BatteryParams::automotive_12v() };
-            let mut b = Battery::new(params);
-            b.step(150.0, 3.0);
-            b.terminal_voltage_v(150.0)
-        };
-        let now = volt(BatteryParams::automotive_12v().cold);
-        println!("  {t:>3.0}℃   {now:>5.2}V            {:>5.2}V", volt(ColdLaw::SameRate(TEMPERATURE_SLOPE_PER_C)));
     }
 }
 

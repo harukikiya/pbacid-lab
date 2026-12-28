@@ -98,8 +98,8 @@ fn crank_json(temperature_c: f64) -> String {
     let all: Vec<crank::Pulse> =
         crank::pulses().into_iter().filter(|p| p.temperature_c == temperature_c).collect();
     let near: Vec<&crank::Pulse> = all.iter().filter(|p| p.is_near_full()).collect();
-    let fitted = crank::sli_15ah_crank(temperature_c);
-    let built_in = crank::sli_15ah_crank_with_built_in_temperature(temperature_c);
+    let fitted = crank::sli_15ah_same_rate(temperature_c);
+    let built_in = crank::sli_15ah_before(temperature_c);
 
     // 1回ごとの10点を、時刻をそろえて平均する
     let mean = |curve: &dyn Fn(&crank::Pulse) -> [f64; 10]| {

@@ -5,20 +5,52 @@
 //!
 //! ## 分かったこと
 //!
-//! **寒さで抵抗が増える強さは、本体の式の4割ほど。** 本体の式は、25℃から−15℃まで冷えると
-//! オーム抵抗が3.9倍になる。測った下がり幅から求めると1.7倍だった。
+//! **寒さの効きは、液（硫酸）の抵抗率の測定から組み立てると、よく合う。** 3つの式を比べた。
 //!
 //! | 3秒後の電圧（2〜11回目の平均） | 25℃ | 15℃ | 5℃ | −5℃ | −15℃ |
 //! |---|---|---|---|---|---|
 //! | 実測 | 10.38V | 10.36V | 10.10V | 9.72V | 8.80V |
-//! | [`sli_15ah_crank`] | 10.41V | 10.15V | 9.85V | 9.45V | 9.04V |
-//! | 同じ抵抗で、気温の効きだけ本体の式 | 10.41V | 9.73V | 8.78V | 7.41V | 5.55V |
+//! | [`sli_15ah_crank`]: 硫酸の式 | 10.37V | 10.20V | 9.95V | 9.52V | 8.89V |
+//! | [`sli_15ah_same_rate`]: 一定の割合（0.0134） | 10.41V | 10.15V | 9.85V | 9.45V | 9.04V |
+//! | [`sli_15ah_before`]: 直す前の本体の式（0.034） | 10.41V | 9.73V | 8.78V | 7.41V | 5.55V |
 //!
-//! 15℃と−5℃は、係数を決めるのに使っていない。この表の値はテスト `table_in_the_docs` で
-//! 確かめている。
+//! 15℃と−5℃は、係数を決めるのに使っていない。12回目より後も、どの気温でも使っていない。
+//! 使っていない測定での、流している間のずれ（RMS）は次のとおり。どちらの表の値も、テスト
+//! `table_in_the_docs` で確かめている。
+//!
+//! | ずれ | 15℃と−5℃（2〜11回目） | 12回目より後（4つの気温） |
+//! |---|---|---|
+//! | 硫酸の式 | 0.14V | 0.14V |
+//! | 一定の割合 | 0.21V | 0.27V |
+//! | 直す前 | 1.66V | 0.88V |
+//!
+//! ## 硫酸の式の組み立て
+//!
+//! ```text
+//! 下がり幅 = I × 鉛の抵抗                          寒さで変わらない
+//!          + I × 液の抵抗   × (ρ(T)/ρ(25℃))         液の抵抗率のとおりに増える
+//!          + I × 使った分   × (ρ(T)/ρ(25℃))² × 使った量／残り
+//!          + 分極                                  気温によらないとした
+//! ```
+//!
+//! 3行目が「使うほど下がる」分。使うと極板の表面から順に反応が済み、続きは奥で起きる。奥まで
+//! 行くには、電気は細い液の道を通り（抵抗率 `ρ` に比例）、硫酸も染みこむ必要がある。染みこむ
+//! 速さは液のねばりで決まり、抵抗率と同じくらいの割合で遅くなると**仮定**した。2つが重なるので
+//! `ρ` の2乗にした。合っているかは、合わせるのに使っていない12回目より後で確かめている。
+//!
+//! ## 選ぶときに試したほかの式
+//!
+//! どれも、同じ25、5、−15℃の2〜11回目に合わせた。
+//!
+//! - 硫酸の抵抗率だけ（3行目なし）: 使っていない気温で0.16V、12回目より後で0.30V。
+//! - 3行目を `ρ` の0乗、1乗にする: 12回目より後が0.40V、0.30V。
+//! - 3乗にする: 使っていない気温で0.12V、12回目より後で0.13V。2乗とほとんど同じ。この測定では
+//!   どちらとも言えないので、理由を説明できる2乗にした。
+//! - 一定の割合の式に3行目だけを足す: 0.19Vと0.22V。1行目と2行目を分ける意味はある。
+//! - 鉛の抵抗が寒いほど少し下がることも入れる: 0.13Vと0.14V。ほとんど変わらないので省いた。
 //!
 //! 別の論文の測定も、同じ向きの結果だった。始動用50Ahと92Ahの、1kHzで測った抵抗は、25℃から
-//! −30℃で約1.4倍と約1.7倍（図9を目で読んだ値）。本体の式では6.5倍になる。
+//! −30℃で約1.4倍と約1.7倍（図9を目で読んだ値）。直す前の式では6.5倍、硫酸の式では2.5倍になる。
 //! Bauknecht ほか, Batteries 2023, 9(3), 176 <https://doi.org/10.3390/batteries9030176>
 //!
 //! ## 下がり幅で比べる理由
@@ -29,13 +61,10 @@
 //!
 //! ## 残るずれ
 //!
-//! 係数を動かしても消えないので、式の形から来ていると考えられる。
-//!
-//! - **寒さの効きは一定の割合ではない。** 実測は25℃から5℃までほとんど変わらず、−5℃より
-//!   下で急に増える。本体の式は同じ割合で増え続けるので、中ほどの気温では下げすぎ、
-//!   −15℃では下げ足りない（最大0.3V）。
-//! - **使った量に対する悪くなり方が、寒いほど速い。** 本体の式では、残量による増え方が
-//!   気温によらない。12回目より後は、その分だけ下げ足りない（平均0.2V前後）。
+//! - **15〜−5℃では、まだ下げすぎる。** 実測は25℃から5℃までほとんど変わらず、−5℃から−15℃で
+//!   大きく落ちる。硫酸の式はもう少しなだらかで、−5℃の3秒後は0.2Vほど低く出る。
+//! - **−5℃より下の測定は、−15℃の1つだけ。** その下でどれだけ急になるかは、このデータでは
+//!   分からない。
 //! - **止めた直後の戻りが小さい。** 止めて5秒後に残っている分は、実測が25℃で0.29V、
 //!   −15℃で0.45V、計算はどちらも0.14V。実物は、流し始めの速さと止めたあとの速さが違う。
 //! - 満充電の直後の1回目は、表面電荷の分だけ電圧が高く、下がり方の形も違う。係数を決める
@@ -49,11 +78,14 @@
 //!
 //! ## 読む順番
 //!
-//! [`Pulse`]（1回分のデータ）→ [`sag_v`]（計算の下がり幅）→ [`fit_shape`]（分極）→
-//! [`fit_temperature`]（気温の効き）→ [`sli_15ah_crank`]（係数の組）。
+//! [`Pulse`]（1回分のデータ）→ [`CrankSet`] と [`sag_v`]（計算の下がり幅）→
+//! [`fit_shape`]（分極）→ [`fit_cold`]（硫酸の式）→ [`sli_15ah_crank`]（係数の組）。
+//! [`fit_temperature`] は、比べる相手の「一定の割合」の式のほう。
 
-use super::{fit_ocv, fit_ohmic, line, table};
+use super::{fit_ocv, fit_ohmic, least_squares, line, table};
+use crate::acid::resistivity_ratio;
 use crate::cell::{Battery, BatteryParams, ColdLaw};
+use crate::patterns::used_up_drop_v;
 
 /// パルス放電の表の本文。1行が、200Aを3秒流した1回分。
 pub const PULSES: &str = include_str!("../../data/cvut-15ah/pulses.csv");
@@ -126,42 +158,52 @@ pub fn pulses_for_fitting() -> Vec<Pulse> {
 
 // ---------------------------------------------------------------- 突き合わせ
 
-/// 係数の組 `params` で、[`LOAD_TIMES_S`] の時刻までに電圧がどれだけ下がるか (V)。
+/// 始動の係数の組。本体の係数に、使うほど下がる分の係数を足したもの。
+#[derive(Debug, Clone)]
+pub struct CrankSet {
+    /// 本体の係数。
+    pub params: BatteryParams,
+    /// 使うほど下がる分の係数 (Ω、25℃)。式は [`used_up_drop_v`]。0なら、この分はない。
+    pub used_up_ohm: f64,
+}
+
+/// 係数の組 `set` で、[`LOAD_TIMES_S`] の時刻までに電圧がどれだけ下がるか (V)。
 ///
 /// 本体の [`Battery`] を、休みきった状態（分極が0）から動かす。
-pub fn sag_v(params: &BatteryParams, soc: f64) -> [f64; 10] {
-    let mut b = Battery::new(BatteryParams { initial_soc: soc, ..params.clone() });
+pub fn sag_v(set: &CrankSet, soc: f64) -> [f64; 10] {
+    let mut b = Battery::new(BatteryParams { initial_soc: soc, ..set.params.clone() });
     let before = b.terminal_voltage_v(0.0);
     let mut t = 0.0;
     LOAD_TIMES_S.map(|until| {
         b.step(CURRENT_A, until - t);
         t = until;
         before - b.terminal_voltage_v(CURRENT_A)
+            + used_up_drop_v(set.used_up_ohm, CURRENT_A, b.soc(), set.params.temperature_c)
     })
 }
 
 /// 流している間の電圧の予測 (V)。測った直前の電圧から、計算の下がり幅を引く。
-pub fn predict_v(params: &BatteryParams, pulse: &Pulse) -> [f64; 10] {
-    sag_v(params, pulse.soc()).map(|sag| pulse.rest_v - sag)
+pub fn predict_v(set: &CrankSet, pulse: &Pulse) -> [f64; 10] {
+    sag_v(set, pulse.soc()).map(|sag| pulse.rest_v - sag)
 }
 
 /// 3秒後の電圧の、予測と実測の差の平均 (V)。プラスなら、計算のほうが高い（楽観的）。
 ///
-/// `params` には、気温から係数の組を作る関数を渡す。
-pub fn end_error_v(params: impl Fn(f64) -> BatteryParams, pulses: &[Pulse]) -> f64 {
+/// `set` には、気温から係数の組を作る関数を渡す。
+pub fn end_error_v(set: impl Fn(f64) -> CrankSet, pulses: &[Pulse]) -> f64 {
     let sum: f64 = pulses
         .iter()
-        .map(|p| predict_v(&params(p.temperature_c), p)[9] - p.load_v[9])
+        .map(|p| predict_v(&set(p.temperature_c), p)[9] - p.load_v[9])
         .sum();
     sum / pulses.len() as f64
 }
 
 /// 流している間のずれ (V)。10点の差を二乗して平均し、平方根をとる（RMS）。
-pub fn load_error_v(params: impl Fn(f64) -> BatteryParams, pulses: &[Pulse]) -> f64 {
+pub fn load_error_v(set: impl Fn(f64) -> CrankSet, pulses: &[Pulse]) -> f64 {
     let sum: f64 = pulses
         .iter()
         .map(|p| {
-            let v = predict_v(&params(p.temperature_c), p);
+            let v = predict_v(&set(p.temperature_c), p);
             (0..10).map(|i| (v[i] - p.load_v[i]).powi(2)).sum::<f64>() / 10.0
         })
         .sum();
@@ -287,6 +329,49 @@ pub fn fit_temperature(pulses: &[Pulse], shape: &Shape) -> (f64, f64) {
     (at_25.exp(), slope)
 }
 
+/// 硫酸の式の、3つの抵抗 (Ω)。どれも25℃での値。
+#[derive(Debug, Clone, Copy)]
+pub struct Cold {
+    /// 鉛の部分。寒さで変わらない。
+    pub lead_ohm: f64,
+    /// 液の部分。抵抗率のとおりに増える。
+    pub acid_ohm: f64,
+    /// 使うほど下がる分。抵抗率の2乗で増える。
+    pub used_up_ohm: f64,
+}
+
+impl Cold {
+    /// オーム抵抗のうち、液が受け持つ割合。
+    pub fn acid_share(&self) -> f64 { self.acid_ohm / (self.lead_ohm + self.acid_ohm) }
+}
+
+/// 硫酸の式の3つの抵抗を、下がり幅から求める。
+///
+/// 下がり幅から分極とOCVの分を引いて電流で割ると、残りは「3つの抵抗 × 決まった倍率」の
+/// 足し算になる。倍率は気温と残量だけで決まるので、いちばん合う3つの抵抗は、連立方程式1つで
+/// 出る。気温を変えた測定が3つあるから、寒さで変わる分と変わらない分を分けられる。
+pub fn fit_cold(pulses: &[Pulse], shape: &Shape) -> Cold {
+    let fall = LOAD_TIMES_S.map(ocv_fall_v);
+    let rows: Vec<([f64; 3], f64)> = pulses
+        .iter()
+        .flat_map(|p| {
+            let cold = resistivity_ratio(p.temperature_c);
+            (0..10).map(move |i| {
+                let t = LOAD_TIMES_S[i];
+                let polarization = shape.fast_ohm * grown(t, shape.fast_tau_s)
+                    + shape.slow_ohm * grown(t, shape.slow_tau_s);
+                let soc = p.soc() - CURRENT_A * t / 3600.0 / CAPACITY_AH;
+                let low = 1.0 + 1.5 * (1.0 - soc).powi(2); // 残量で増える分。本体の式のまま
+                let used = (1.0 - soc) / soc;
+                let ohm = (p.rest_v - p.load_v[i] - fall[i] - polarization) / CURRENT_A;
+                ([low, low * cold, used * cold * cold], ohm)
+            })
+        })
+        .collect();
+    let [lead_ohm, acid_ohm, used_up_ohm] = least_squares(&rows);
+    Cold { lead_ohm, acid_ohm, used_up_ohm }
+}
+
 /// 候補の中から、`cost` がいちばん小さいものを返す。
 fn smallest(candidates: impl Iterator<Item = f64>, cost: impl Fn(f64) -> f64) -> f64 {
     candidates.min_by(|a, b| cost(*a).total_cmp(&cost(*b))).expect("候補が1つはある")
@@ -294,24 +379,22 @@ fn smallest(candidates: impl Iterator<Item = f64>, cost: impl Fn(f64) -> f64) ->
 
 // ---------------------------------------------------------------- 係数の組
 
-/// 寒さで抵抗が増える傾き (1/℃)。[`fit_temperature`] の結果を丸めた値。
-///
-/// 本体の式では0.034。同じ形の式なので、この2つはそのまま比べられる。
-pub const TEMPERATURE_SLOPE_PER_C: f64 = 0.0134;
-
-/// 25℃のオーム抵抗の土台 (Ω)。
-const OHMIC_25C_OHM: f64 = 0.0079;
+/// オーム抵抗のうち、25℃で液が受け持つ割合。[`fit_cold`] の結果を丸めた値。
+pub const ACID_SHARE: f64 = 0.43;
+/// 使うほど下がる分の係数 (Ω、25℃、15Ahの電池)。同上。
+pub const USED_UP_OHM: f64 = 0.0034;
 
 /// 始動用 12V 15Ah。200Aを3秒流すときの、気温 `temperature_c` での係数。
 ///
-/// 求め方は [`fit_shape`] と [`fit_temperature`]。書いた値と求めた値が食い違わないことは、
+/// 求め方は [`fit_shape`] と [`fit_cold`]。書いた値と求めた値が食い違わないことは、
 /// テスト `written_values_match_the_fit` で確かめている。
 ///
-/// | 係数 | 既定値を容量で換算 | 実測から | 何から決めたか |
+/// | 係数 | 前の既定値を容量で換算 | 実測から | 何から決めたか |
 /// |---|---|---|---|
 /// | 比重 満 / 空 | 1.265 / 1.100 | 1.331 / 1.075 | 25℃の、5分休んだ後の電圧 |
-/// | オーム抵抗（25℃） | 18mΩ | 7.9mΩ | 下がり幅から分極を引いた残り |
-/// | 気温の傾き | 0.034 | 0.0134 | 25、5、−15℃の抵抗 |
+/// | オーム抵抗（25℃） | 18mΩ | 7.8mΩ | 下がり幅から、分極と使った分を引いた残り |
+/// | そのうち液の割合 | （なし） | 0.43 | 25、5、−15℃の抵抗の違い |
+/// | 使うほど下がる分 | 6mΩ（気温によらない） | 3.4mΩ（抵抗率の2乗） | 2〜11回目の下がり方の変化 |
 /// | 速い分極 | 6mΩ、5秒 | 4.0mΩ、0.19秒 | 0.1秒から3秒までの下がり方 |
 /// | 遅い分極 | 12mΩ、900秒 | 11mΩ、41秒 | 同上と、止めたあとの戻り |
 /// | Peukert指数 | 1.20 | 1.0（効果なし） | 使った量と、充電で戻した量 |
@@ -319,30 +402,54 @@ const OHMIC_25C_OHM: f64 = 0.0079;
 /// - 「空」の比重は、残量35%までの直線を延ばした値。空の近くは測っていない。
 /// - Peukert指数を1.0にしたのは、200Aで出した8.8Ahに対し、充電で戻した量が9.2Ahだったから。
 ///   1.20なら残量は3倍の速さで減り、戻す量も3倍ほど要るはず。
-pub fn sli_15ah_crank(temperature_c: f64) -> BatteryParams {
-    BatteryParams {
-        capacity_ah: CAPACITY_AH,
-        peukert_k: 1.0,
-        specific_gravity_full: 1.331,
-        specific_gravity_empty: 1.075,
-        resistance_base_ohm: OHMIC_25C_OHM,
-        cold: ColdLaw::SameRate(TEMPERATURE_SLOPE_PER_C),
-        polarization_fast_resistance_ohm: 0.0040,
-        polarization_fast_tau_s: 0.19,
-        polarization_resistance_ohm: 0.0108,
-        relaxation_tau_s: 41.0,
-        initial_soc: 1.0,
-        temperature_c,
-        // 充電効率は、このデータから決まらないので既定値のまま
-        ..BatteryParams::automotive_12v()
+/// - 分極は200Aでの値で、電流に比例させている。ほかの電流で測っていないので、曲がり方は
+///   このデータからは決まらない。
+pub fn sli_15ah_crank(temperature_c: f64) -> CrankSet {
+    let same = sli_15ah_same_rate(temperature_c).params;
+    CrankSet {
+        params: BatteryParams {
+            resistance_base_ohm: 0.0078,
+            cold: ColdLaw::AcidShare(ACID_SHARE),
+            ..same
+        },
+        used_up_ohm: USED_UP_OHM,
     }
 }
 
-/// [`sli_15ah_crank`] と同じ抵抗と分極で、気温の効きだけ本体の式（0.034）を使う組。
+/// 比べる相手: 寒さで抵抗が増える傾き (1/℃)。[`fit_temperature`] の結果を丸めた値。
+pub const TEMPERATURE_SLOPE_PER_C: f64 = 0.0134;
+
+/// 比べる相手その1: 寒さで「一定の割合」ずつ増える式を、同じ測定に合わせた組。
 ///
-/// 気温の式だけを取り出して比べるためのもの。25℃では [`sli_15ah_crank`] と同じになる。
-pub fn sli_15ah_crank_with_built_in_temperature(temperature_c: f64) -> BatteryParams {
-    BatteryParams { cold: BatteryParams::automotive_12v().cold, ..sli_15ah_crank(temperature_c) }
+/// 本体の前の式と同じ形で、傾きだけを合わせた。使うほど下がる分は入っていない。
+pub fn sli_15ah_same_rate(temperature_c: f64) -> CrankSet {
+    CrankSet {
+        params: BatteryParams {
+            capacity_ah: CAPACITY_AH,
+            peukert_k: 1.0,
+            specific_gravity_full: 1.331,
+            specific_gravity_empty: 1.075,
+            resistance_base_ohm: 0.0079,
+            cold: ColdLaw::SameRate(TEMPERATURE_SLOPE_PER_C),
+            polarization_fast_resistance_ohm: 0.0040,
+            polarization_fast_tau_s: 0.19,
+            polarization_resistance_ohm: 0.0108,
+            relaxation_tau_s: 41.0,
+            initial_soc: 1.0,
+            temperature_c,
+            // 充電効率は、このデータから決まらないので既定値のまま
+            ..BatteryParams::automotive_12v()
+        },
+        used_up_ohm: 0.0,
+    }
+}
+
+/// 比べる相手その2: [`sli_15ah_same_rate`] と同じ抵抗と分極で、傾きだけ直す前の本体の値（0.034）。
+///
+/// 気温の式だけを取り出して比べるためのもの。25℃では [`sli_15ah_same_rate`] と同じになる。
+pub fn sli_15ah_before(temperature_c: f64) -> CrankSet {
+    let CrankSet { params, used_up_ohm } = sli_15ah_same_rate(temperature_c);
+    CrankSet { params: BatteryParams { cold: ColdLaw::SameRate(0.034), ..params }, used_up_ohm }
 }
 
 /// 満充電と空の比重を、25℃の休んだ後の電圧から求める。1回目は表面電荷が残るので外す。
@@ -366,6 +473,12 @@ mod tests {
         let mut all = pulses();
         all.retain(|p| p.temperature_c == temperature_c && p.is_near_full());
         all
+    }
+
+    /// 係数を決めるのに使っていない測定: 15℃と−5℃の2〜11回目と、どの気温でも12回目より後。
+    fn unused() -> (Vec<Pulse>, Vec<Pulse>) {
+        let later = pulses().into_iter().filter(|p| p.count >= 12).collect();
+        ([near_full(15.0), near_full(-5.0)].concat(), later)
     }
 
     fn close(written: f64, fitted: f64) {
@@ -396,7 +509,10 @@ mod tests {
             peukert_k: 1.0,
             ..BatteryParams::automotive_12v()
         };
-        let sag = |ohm: f64| sag_v(&BatteryParams { resistance_base_ohm: ohm, ..p.clone() }, 1.0)[9];
+        let sag = |ohm: f64| {
+            let params = BatteryParams { resistance_base_ohm: ohm, ..p.clone() };
+            sag_v(&CrankSet { params, used_up_ohm: 0.0 }, 1.0)[9]
+        };
         // 抵抗が0なら、残るのは3秒で使った分のOCVの下がりだけ
         assert!((0.0..0.01).contains(&sag(0.0)), "{}", sag(0.0));
         assert!(((sag(0.02) - sag(0.0)) / (sag(0.01) - sag(0.0)) - 2.0).abs() < 1e-9);
@@ -404,7 +520,7 @@ mod tests {
 
     #[test]
     fn written_values_match_the_fit() {
-        let (p, w) = (pulses_for_fitting(), sli_15ah_crank(25.0));
+        let (p, w) = (pulses_for_fitting(), sli_15ah_same_rate(25.0).params);
         let shape = fit_shape(&p);
         let (ohm, slope) = fit_temperature(&p, &shape);
         close(w.resistance_base_ohm, ohm);
@@ -416,6 +532,11 @@ mod tests {
         let (full, empty) = fit_crank_ocv();
         close(w.specific_gravity_full, full);
         close(w.specific_gravity_empty, empty);
+
+        let (cold, w) = (fit_cold(&p, &shape), sli_15ah_crank(25.0));
+        close(w.params.resistance_base_ohm, cold.lead_ohm + cold.acid_ohm);
+        close(ACID_SHARE, cold.acid_share());
+        close(w.used_up_ohm, cold.used_up_ohm);
     }
 
     #[test]
@@ -423,8 +544,8 @@ mod tests {
         // 答えの分かっている電池で波形を作り、同じ手順で元の値に戻れるか
         let mut made = pulses_for_fitting();
         for p in &mut made {
-            let params = BatteryParams { initial_soc: p.soc(), ..sli_15ah_crank(p.temperature_c) };
-            let mut b = Battery::new(params);
+            let truth = sli_15ah_same_rate(p.temperature_c).params;
+            let mut b = Battery::new(BatteryParams { initial_soc: p.soc(), ..truth });
             p.rest_v = b.terminal_voltage_v(0.0);
             let mut t = 0.0;
             p.load_v = LOAD_TIMES_S.map(|s| {
@@ -444,7 +565,7 @@ mod tests {
         let near = |found: f64, truth: f64| {
             assert!((found / truth - 1.0).abs() < 0.05, "求めた値 {found}、答え {truth}");
         };
-        near(ohm, OHMIC_25C_OHM);
+        near(ohm, 0.0079);
         near(slope, TEMPERATURE_SLOPE_PER_C);
         near(shape.fast_ohm, 0.0040);
         near(shape.fast_tau_s, 0.19);
@@ -453,42 +574,89 @@ mod tests {
     }
 
     #[test]
+    fn cold_fit_recovers_known_values_from_made_up_data() {
+        // 分極は答えを渡し、3つの抵抗だけを当てさせる
+        let truth = sli_15ah_crank(25.0);
+        let p = &truth.params;
+        let shape = Shape {
+            fast_ohm: p.polarization_fast_resistance_ohm, fast_tau_s: p.polarization_fast_tau_s,
+            slow_ohm: p.polarization_resistance_ohm, slow_tau_s: p.relaxation_tau_s,
+        };
+        let mut made = pulses_for_fitting();
+        for one in &mut made { one.load_v = predict_v(&sli_15ah_crank(one.temperature_c), one); }
+        let found = fit_cold(&made, &shape);
+        let near = |found: f64, truth: f64| {
+            assert!((found / truth - 1.0).abs() < 0.02, "求めた値 {found}、答え {truth}");
+        };
+        near(found.lead_ohm + found.acid_ohm, p.resistance_base_ohm);
+        near(found.acid_share(), ACID_SHARE);
+        near(found.used_up_ohm, USED_UP_OHM);
+    }
+
+    #[test]
     fn table_in_the_docs() {
         let mean = |f: &dyn Fn(&Pulse) -> f64, t: f64| {
             let p = near_full(t);
             p.iter().map(f).sum::<f64>() / p.len() as f64
         };
-        for (t, measured, fitted, built_in) in [
-            (25.0, 10.38, 10.41, 10.41),
-            (15.0, 10.36, 10.15, 9.73),
-            (5.0, 10.10, 9.85, 8.78),
-            (-5.0, 9.72, 9.45, 7.41),
-            (-15.0, 8.80, 9.04, 5.55),
+        for (t, measured, acid, same_rate, before) in [
+            (25.0, 10.38, 10.37, 10.41, 10.41),
+            (15.0, 10.36, 10.20, 10.15, 9.73),
+            (5.0, 10.10, 9.95, 9.85, 8.78),
+            (-5.0, 9.72, 9.52, 9.45, 7.41),
+            (-15.0, 8.80, 8.89, 9.04, 5.55),
         ] {
             let near = |written: f64, v: f64| {
                 assert!((written - v).abs() < 0.02, "{t}℃: 書いた値 {written}、計算 {v:.3}");
             };
             near(measured, mean(&|p| p.load_v[9], t));
-            near(fitted, mean(&|p| predict_v(&sli_15ah_crank(t), p)[9], t));
-            let other = sli_15ah_crank_with_built_in_temperature(t);
-            near(built_in, mean(&|p| predict_v(&other, p)[9], t));
+            near(acid, mean(&|p| predict_v(&sli_15ah_crank(t), p)[9], t));
+            near(same_rate, mean(&|p| predict_v(&sli_15ah_same_rate(t), p)[9], t));
+            near(before, mean(&|p| predict_v(&sli_15ah_before(t), p)[9], t));
+        }
+        let (temps, late) = unused();
+        let near = |written: f64, v: f64| {
+            assert!((written - v).abs() < 0.01, "書いた値 {written}、計算 {v:.3}");
+        };
+        near(0.14, load_error_v(sli_15ah_crank, &temps));
+        near(0.21, load_error_v(sli_15ah_same_rate, &temps));
+        near(1.66, load_error_v(sli_15ah_before, &temps));
+        near(0.14, load_error_v(sli_15ah_crank, &late));
+        near(0.27, load_error_v(sli_15ah_same_rate, &late));
+        near(0.88, load_error_v(sli_15ah_before, &late));
+    }
+
+    #[test]
+    fn acid_law_beats_the_same_rate_on_everything_unused() {
+        let (temps, late) = unused();
+        for part in [temps, late] {
+            let (acid, same_rate) =
+                (load_error_v(sli_15ah_crank, &part), load_error_v(sli_15ah_same_rate, &part));
+            assert!(acid < 0.7 * same_rate, "{acid} {same_rate}");
+        }
+        // いちばん使い切った最後の1回でも、大きく外れない（一定の割合では0.5V以上高く出る）
+        for t in [25.0, 15.0, 5.0, -5.0, -15.0] {
+            let last: Vec<Pulse> =
+                pulses().into_iter().filter(|p| p.temperature_c == t).last().into_iter().collect();
+            assert!(end_error_v(sli_15ah_crank, &last).abs() < 0.2, "{t}℃");
+            assert!(end_error_v(sli_15ah_same_rate, &last) > 0.5, "{t}℃");
         }
     }
 
     #[test]
-    fn closer_than_the_built_in_temperature_on_unused_temperatures() {
+    fn closer_than_the_old_slope_on_unused_temperatures() {
         // 15℃と−5℃は、係数を決めるのに使っていない
         for t in [15.0, -5.0] {
             let p = near_full(t);
-            let before = end_error_v(sli_15ah_crank_with_built_in_temperature, &p).abs();
+            let before = end_error_v(sli_15ah_before, &p).abs();
             let after = end_error_v(sli_15ah_crank, &p).abs();
-            assert!(after < 0.35, "{t}℃: {after}");
-            assert!(after < before / 2.0, "{t}℃: {before} → {after}");
+            assert!(after < 0.25, "{t}℃: {after}");
+            assert!(after < before / 3.0, "{t}℃: {before} → {after}");
         }
     }
 
     #[test]
-    fn cold_hurts_less_than_the_built_in_formula_says() {
+    fn cold_hurts_less_than_the_old_formula_said() {
         // 係数を使わず、測った下がり幅だけで見る。気温の効きが強すぎることは、合わせ方によらない
         let sag = |t: f64| {
             let p = near_full(t);
@@ -496,23 +664,23 @@ mod tests {
         };
         let measured = sag(-15.0) / sag(25.0);
         assert!((1.45..1.60).contains(&measured), "{measured}");
-        assert!(BatteryParams::automotive_12v().cold.factor(-15.0) > 3.8);
+        assert!(ColdLaw::SameRate(0.034).factor(-15.0) > 3.8);
     }
 
     #[test]
     fn known_gaps_remain() {
         // 合わない所を、合っているかのように直さないための記録
-        let mut later = pulses();
-        later.retain(|p| p.count >= 12);
-        let late = end_error_v(sli_15ah_crank, &later);
-        assert!((0.1..0.35).contains(&late), "12回目より後は、計算のほうが高い: {late}");
+        for t in [15.0, 5.0, -5.0] {
+            let middle = end_error_v(sli_15ah_crank, &near_full(t));
+            assert!((-0.25..-0.1).contains(&middle), "{t}℃は、計算のほうが低い: {middle}");
+        }
         let cold = end_error_v(sli_15ah_crank, &near_full(-15.0));
-        assert!((0.1..0.35).contains(&cold), "−15℃は、計算のほうが高い: {cold}");
+        assert!((0.0..0.15).contains(&cold), "−15℃は、計算のほうが高い: {cold}");
 
         // 止めて5秒後に残っている分極は、実測の7割に届かない
         let warm = near_full(25.0);
         let left = warm.iter().map(|p| p.rest_v - p.after_v[2]).sum::<f64>() / 10.0;
-        let mut b = Battery::new(sli_15ah_crank(25.0));
+        let mut b = Battery::new(sli_15ah_crank(25.0).params);
         b.step(CURRENT_A, LOAD_S);
         b.step(0.0, 5.0);
         assert!(b.polarization_v() < 0.7 * left, "{} {left}", b.polarization_v());
@@ -520,8 +688,11 @@ mod tests {
 
     #[test]
     fn better_than_the_scaled_defaults_everywhere() {
-        let scaled = |t: f64| {
-            BatteryParams { temperature_c: t, peukert_k: 1.0, ..automotive_scaled_to(CAPACITY_AH) }
+        let scaled = |t: f64| CrankSet {
+            params: BatteryParams {
+                temperature_c: t, peukert_k: 1.0, ..automotive_scaled_to(CAPACITY_AH)
+            },
+            used_up_ohm: 0.0,
         };
         for t in [25.0, 15.0, 5.0, -5.0, -15.0] {
             let p = near_full(t);

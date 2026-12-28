@@ -22,7 +22,7 @@
 //!   増えるのは空に近づいてから（`data/` の `ohmic_mohm` と `r_s_mohm`）。
 //! - OCVが直線。実測は少しS字で、空の手前で急に落ちる。直線とのずれは最大0.12V。
 //! - Peukertの補正が残量そのものを余計に減らす。0.5〜3Aでは、そのような減り方は見えない。
-//! - 寒さでオーム抵抗が増えすぎる。25℃から−15℃で3.9倍になるが、始動用15Ahでは1.7倍
+//! - 寒さでオーム抵抗が増えすぎる。25℃から−15℃で3.9倍になるが、始動用15Ahでは1.6倍ほど
 //!   だった。詳しくは [`crank`]。
 //!
 //! ## このデータから決まらない係数
@@ -219,6 +219,33 @@ pub fn fit_ocv(rows: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
     let points: Vec<(f64, f64)> = rows.map(|(soc, volt)| (soc, volt / 6.0 - 0.845)).collect();
     let (slope, at_zero) = line(&points);
     (at_zero + slope, at_zero)
+}
+
+/// 「係数 × 決まった倍率」の足し算が、測った値にいちばん近くなる係数を求める。
+///
+/// 1行は `(倍率の並び, 測った値)`。ずれの二乗の合計は、係数の2次式になる。いちばん低い所では
+/// どの係数で微分しても0なので、係数の数だけの連立1次方程式になる。それを、上の行から順に
+/// 文字を1つずつ消して解く（ガウスの消去法）。係数を2つか3つまとめて決めるときに使う。
+fn least_squares<const N: usize>(rows: &[([f64; N], f64)]) -> [f64; N] {
+    // m が「倍率どうしの積の合計」、right が「倍率と測った値の積の合計」
+    let mut m = [[0.0; N]; N];
+    let mut right = [0.0; N];
+    for (x, y) in rows {
+        for i in 0..N {
+            for j in 0..N { m[i][j] += x[i] * x[j]; }
+            right[i] += x[i] * y;
+        }
+    }
+    // 掃き出し: i番目の文字を、ほかの全部の行から消す
+    for i in 0..N {
+        for k in 0..N {
+            if k == i { continue; }
+            let times = m[k][i] / m[i][i];
+            for j in 0..N { m[k][j] -= times * m[i][j]; }
+            right[k] -= times * right[i];
+        }
+    }
+    std::array::from_fn(|i| right[i] / m[i][i])
 }
 
 /// 点の並びに、ずれの二乗が最小になる直線を引く。返すのは傾きと、横が0のときの高さ。
