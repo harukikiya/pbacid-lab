@@ -36,7 +36,8 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/measured.rs     公開データに合わせた係数の組と、実測とのずれ
   src/measured/crank.rs  始動の200Aと気温の効きを、実測に合わせる
   src/measured/rated.rs  寒さの式を、始動用36機種の公称値で確かめる
-  src/measured/page.rs   web/measured.html に埋める数字を作る
+  src/measured/spread.rs 条件を2000通り振って、始動の実測と統計で比べる
+  src/measured/page.rs   web/measured.html と web/spread.html に埋める数字を作る
   data/               公開データの抜き書き（出典とライセンスは data/README.md）
   src/acid.rs         硫酸の抵抗率と気温（寒さの式の土台になる、1934年の測定）
   src/cell.rs         SOC・OCV曲線・内部抵抗・Peukert・分極緩和（OCV収束）
@@ -48,6 +49,8 @@ web/                  GitHub Pages用静的サイト（1ファイルずつ完結
   index.html          入口（原理の要点）
   simulator.html      WebGPU拡散＋3D表示＋電圧カーブ（JSフォールバック付き）
   patterns.html       6つの現象を1つずつ触る（JSのみ、計算は patterns/ と同じ式）
+  measured.html       実測と比べる（数字はRustで計算済み）
+  spread.html         条件を2000通り振って、始動の実測と統計で比べる（同上）
 docs/principles.md    原理ドキュメント
 .github/workflows/    cargo test → cargo doc → app のビルド → Pagesデプロイ
 ```
@@ -62,6 +65,8 @@ cargo run --release --example tune_estimators  # 推定器の調整を選んだ�
 cargo run --release --example winters  # 何年目の冬に始動できなくなるかの表
 cargo run --example measured     # CLIデモ（実測とのずれと、合わせた係数）
 cargo run --example measured_page  # web/measured.html に埋める数字を1行で書き出す
+cargo run --release --example spread  # 条件を2000通り振った、始動の実測との比べの表
+cargo run --release --example spread_page  # web/spread.html に埋める数字を1行で書き出す
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
 
@@ -90,7 +95,9 @@ rustup target add wasm32-unknown-unknown
    `coulomb` → `rest_ocv` → `observer` → `kalman` と、短い順に写す
 9. `crates/pbacid-core/src/measured.rs` — 実測データから係数を求める。`cell.rs` の
    「二段の回復」を、逆向きにたどって抵抗と時定数を出す。続けて `measured/crank.rs` を
-   読むと、同じ考え方で、始動の抵抗と気温の効きが出る。結果の図は `web/measured.html`
+   読むと、同じ考え方で、始動の抵抗と気温の効きが出る。結果の図は `web/measured.html`。
+   最後に `measured/spread.rs` で、分からない条件を振って、外れが条件のせいか式のせいかを
+   見分ける。結果の図は `web/spread.html`
 10. 発展課題（下記TODO）から1つ選んで実装する
 
 ## Claude Codeへの引き継ぎメモ
@@ -108,8 +115,10 @@ rustup target add wasm32-unknown-unknown
   桁が合うかを確かめるのに使った。合わせて決め直すなら、確かめに使える別のデータが要る。
 - 低温での充電の入りにくさ（`short_trips.rs` の `COLD_CHARGE_PER_C`、1℃あたり0.034）は、抵抗とは
   別の仮定として残した。始動の測定は、充電については何も言わないため。
-- `web/measured.html` は、Rustで計算した数字を描くだけ。式は書かず、数字は
-  `measured_page` の出力で置きかえる。ずれたらテストが失敗する。
+- `web/measured.html` と `web/spread.html` は、Rustで計算した数字を描くだけ。式は書かず、数字は
+  `measured_page` と `spread_page` の出力で置きかえる。ずれたらテストが失敗する。
+- `measured/spread.rs` で振る幅は、係数を合わせるのに使った30回、流す前の電圧、文献だけから
+  決める。比べる相手（流した後の電圧）に合うように幅を動かさない。容量の±10%だけは仮定。
 - Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
 - `web/` は単一HTML・外部依存なし。`app/` は役割ごとにファイルを分け、Viteでまとめる。
   動くときに読み込む外部のコードはどちらにもない（`app/` の依存は開発用だけ）。
