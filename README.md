@@ -3,6 +3,35 @@
 車載12V鉛蓄電池（6セル直列スターターバッテリー）の原理を学ぶための、
 Rustコア＋WebGPUシミュレーターの学習プロジェクト。
 
+<a href="https://harukikiya.github.io/pbacid-lab/simulator.html"><picture><source media="(min-width: 544px) and (max-width: 767px), (min-width: 861px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/relax-narrow-dark.svg"><img src="docs/readme/relax-narrow-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 543px), (min-width: 768px) and (max-width: 860px), (min-width: 1131px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/relax-mid-dark.svg"><img src="docs/readme/relax-mid-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 1130px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/relax-wide-dark.svg"><img src="docs/readme/relax-wide-light.svg" width="100%" align="absbottom" alt="動く図。左は極板2枚のあいだの硫酸の濃さ、右は端子電圧。10Aを30分流して止めると、電圧は12.14Vから12.41Vへ、53分かけてゆっくり戻る。"></picture></a>
+
+10Aを30分流して止めると、端子電圧は12.07Vから12.14Vへ跳ね上がる。そこから落ち着く先（OCV）の
+12.41Vにほぼ戻るまで、53分かかる。そのあいだに、極板のあいだの硫酸のむらは左右にならされ、
+上下の差は残る。どれも教育用モデルの計算で、実測ではない。
+
+**触ってみる**: [3Dシミュレーター](https://harukikiya.github.io/pbacid-lab/simulator.html) ／
+[6つの現象](https://harukikiya.github.io/pbacid-lab/patterns.html) ／ [WebGPUで見る](https://harukikiya.github.io/pbacid-lab/gpu/index.html) ／
+[すべてのページ](https://harukikiya.github.io/pbacid-lab/)
+
+<details><summary>図の数字と、もとにした計算</summary>
+
+| 時刻 | 端子電圧 | 比重の差（左右） | 比重の差（上下） |
+|---|---|---|---|
+| 流す前 | 12.56V | 0.000 | 0.000 |
+| 止めた直後 | 12.14V | 0.044 | 0.036 |
+| 60分後 | 12.41V | 0.000 | 0.037 |
+
+- 左右は負極の横と真ん中、上下は下の端と上の端の、比重の平均の差。
+- 「ほぼ戻る」は、OCVとの差が5mVより小さくなるまで。
+- 電圧は `cell.rs`、硫酸の濃さは `volume.rs`（奥行き1マスの断面）で計算した。
+  描くのは `crates/pbacid-core/examples/readme_figures/`。
+- 図の横幅は、実際の極板のあいだよりずっと広げてある。
+- 電圧の戻りと左右のむらが同じくらいの速さで落ち着くのは、モデルがどちらにも時定数15分を
+  置いているため。実物の戻り方が、硫酸のむらだけで決まるとは限らない。
+- `web/simulator.html` は、濃さの差に合わせて時定数を伸ばすので、戻るまでがもう少し長い。
+
+</details>
+
 - 原型: Museが構築（2026-12-25）
 - 育成: Claude Code（写経・改造しながら学ぶ前提）
 - 公開: GitHub Pages（原理ドキュメント＋3Dシミュレーター＋cargo doc）
@@ -22,6 +51,12 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
   どの推定がどんな条件で外れるかを地図にする。
 - **6つの現象**: 寒い朝の始動、暗電流の放置、ちょい乗り、サルフェーション、成層化、
   弱いセル。1つの現象に絞り、条件を変えると結果がその場で変わる。
+
+<a href="https://harukikiya.github.io/pbacid-lab/patterns.html"><picture><source media="(min-width: 544px) and (max-width: 767px), (min-width: 861px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/weak-cell-narrow-dark.svg"><img src="docs/readme/weak-cell-narrow-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 543px), (min-width: 768px) and (max-width: 860px), (min-width: 1131px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/weak-cell-mid-dark.svg"><img src="docs/readme/weak-cell-mid-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 1130px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/weak-cell-wide-dark.svg"><img src="docs/readme/weak-cell-wide-light.svg" width="100%" align="absbottom" alt="動く図。左は6つのセルの残量、右は端子電圧。容量60%のセルが1つあると120分で終わり、全部健康なら196分もつ。"></picture></a>
+
+「弱いセル」の例。6つのうち1つだけ容量が60%だと、10Aを流し続けて120分で終わる。全部健康なら
+196分なので、39%短い。ほかの5つには残り40%あるのに、もう使えない。終わる30分前でも、健康な
+電池との電圧の差は0.06Vしかなく、端子電圧だけでは気づきにくい（計算は `patterns/weak_cell.rs`）。
 
 ## 構成
 
@@ -44,6 +79,7 @@ crates/pbacid-core/   Rustモデル本体（ゼロ依存）
   src/diffusion.rs    電極間2D拡散グリッド（CPU参照実装、成層化含む）
   tests/              結合テスト（勾配とτを連動させたときの収束）
   examples/           CLIデモ（クランキング→OCV収束、推定器の調整など）
+  examples/readme_figures/  このREADMEの動く図を計算から作る
 crates/pbacid-wasm/   Rustの計算をブラウザから呼ぶ窓口（計算は書かない）
 app/                  WebGPUで見る鉛蓄電池（TypeScript＋WGSL＋Vite、読む順番は app/README.md）
 web/                  GitHub Pages用静的サイト（1ファイルずつ完結）
@@ -53,6 +89,7 @@ web/                  GitHub Pages用静的サイト（1ファイルずつ完結
   measured.html       実測と比べる（数字はRustで計算済み）
   spread.html         条件を2000通り振って、始動の実測と統計で比べる（同上）
 docs/principles.md    原理ドキュメント
+docs/readme/          このREADMEの図（readme_figures が書き出す。手で直さない）
 .github/workflows/    cargo test → cargo doc → app のビルド → Pagesデプロイ
 ```
 
@@ -68,6 +105,7 @@ cargo run --example measured     # CLIデモ（実測とのずれと、合わせ
 cargo run --example measured_page  # web/measured.html に埋める数字を1行で書き出す
 cargo run --release --example spread  # 条件を2000通り振った、始動の実測との比べの表
 cargo run --release --example spread_page  # web/spread.html に埋める数字を1行で書き出す
+cargo run --example readme_figures  # docs/readme/ の動く図を作り直す
 cargo doc --open                 # APIドキュメント
 python3 -m http.server -d web    # シミュレーター（http://localhost:8000）
 
@@ -118,6 +156,8 @@ rustup target add wasm32-unknown-unknown
   別の仮定として残した。始動の測定は、充電については何も言わないため。
 - `web/measured.html` と `web/spread.html` は、Rustで計算した数字を描くだけ。式は書かず、数字は
   `measured_page` と `spread_page` の出力で置きかえる。ずれたらテストが失敗する。
+- このREADMEの図と、図のそばの文の数字も、Rustの計算から作る。式を変えたら `readme_figures` で
+  作り直す。ずれたらテスト（`tests/readme_figures.rs`）が失敗する。
 - `measured/spread.rs` で振る幅は、係数を合わせるのに使った30回、流す前の電圧、文献だけから
   決める。比べる相手（流した後の電圧）に合うように幅を動かさない。容量の±10%だけは仮定。
 - Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
