@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 838 312" width="838" height="312">
+<title>弱いセルが1つある電池は120分、全部健康なら196分</title>
+<style>
+text{font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif}
+.b{font-weight:700}
+.still{display:none}
+@keyframes weak{0%{transform:scale(1,1.000)}6.67%{transform:scale(1,1.000)}73.33%{transform:scale(1,0.002)}96.67%{transform:scale(1,0.002)}100%{transform:scale(1,1.000)}}
+.weak{animation:weak 15s linear infinite}
+@keyframes good{0%{transform:scale(1,1.000)}6.67%{transform:scale(1,1.000)}73.33%{transform:scale(1,0.401)}96.67%{transform:scale(1,0.401)}100%{transform:scale(1,1.000)}}
+.good{animation:good 15s linear infinite}
+@keyframes pack-line{0%{stroke-dasharray:0px 9999px}6.67%{stroke-dasharray:0px 9999px}12.22%{stroke-dasharray:19.7px 9999px}17.78%{stroke-dasharray:39.4px 9999px}23.33%{stroke-dasharray:59.1px 9999px}28.89%{stroke-dasharray:78.9px 9999px}34.44%{stroke-dasharray:98.6px 9999px}40%{stroke-dasharray:118.4px 9999px}45.56%{stroke-dasharray:138.2px 9999px}51.11%{stroke-dasharray:157.9px 9999px}56.67%{stroke-dasharray:177.8px 9999px}62.22%{stroke-dasharray:197.6px 9999px}67.78%{stroke-dasharray:217.7px 9999px}71.67%{stroke-dasharray:233.5px 9999px}72.22%{stroke-dasharray:237.9px 9999px}72.78%{stroke-dasharray:247.7px 9999px}73.33%{stroke-dasharray:324.7px 9999px}100%{stroke-dasharray:324.7px 9999px}}
+.pack-line{animation:pack-line 15s linear infinite}
+@keyframes pack-dot{0%{transform:translate(442px,136.6px)}6.67%{transform:translate(442px,136.6px)}12.22%{transform:translate(461.4px,140.1px)}17.78%{transform:translate(480.8px,143.6px)}23.33%{transform:translate(500.2px,147.2px)}28.89%{transform:translate(519.6px,150.8px)}34.44%{transform:translate(539px,154.5px)}40%{transform:translate(558.4px,158.2px)}45.56%{transform:translate(577.8px,162px)}51.11%{transform:translate(597.2px,165.9px)}56.67%{transform:translate(616.6px,169.9px)}62.22%{transform:translate(636px,174.3px)}67.78%{transform:translate(655.4px,179.4px)}71.67%{transform:translate(669px,187.5px)}72.22%{transform:translate(670.9px,191.4px)}72.78%{transform:translate(672.9px,201px)}73.33%{transform:translate(674.8px,278px)}100%{transform:translate(674.8px,278px)}}
+.pack-dot{animation:pack-dot 15s linear infinite}
+@keyframes r0{0%{opacity:1}12.22%{opacity:1}12.23%{opacity:0}100%{opacity:0}}
+.r0{animation:r0 15s linear infinite}
+@keyframes r1{0%{opacity:0}12.22%{opacity:0}12.23%{opacity:1}17.78%{opacity:1}17.79%{opacity:0}100%{opacity:0}}
+.r1{animation:r1 15s linear infinite}
+@keyframes r2{0%{opacity:0}17.78%{opacity:0}17.79%{opacity:1}23.33%{opacity:1}23.34%{opacity:0}100%{opacity:0}}
+.r2{animation:r2 15s linear infinite}
+@keyframes r3{0%{opacity:0}23.33%{opacity:0}23.34%{opacity:1}28.89%{opacity:1}28.9%{opacity:0}100%{opacity:0}}
+.r3{animation:r3 15s linear infinite}
+@keyframes r4{0%{opacity:0}28.89%{opacity:0}28.9%{opacity:1}34.44%{opacity:1}34.45%{opacity:0}100%{opacity:0}}
+.r4{animation:r4 15s linear infinite}
+@keyframes r5{0%{opacity:0}34.44%{opacity:0}34.45%{opacity:1}40%{opacity:1}40.01%{opacity:0}100%{opacity:0}}
+.r5{animation:r5 15s linear infinite}
+@keyframes r6{0%{opacity:0}40%{opacity:0}40.01%{opacity:1}45.56%{opacity:1}45.57%{opacity:0}100%{opacity:0}}
+.r6{animation:r6 15s linear infinite}
+@keyframes r7{0%{opacity:0}45.56%{opacity:0}45.57%{opacity:1}51.11%{opacity:1}51.12%{opacity:0}100%{opacity:0}}
+.r7{animation:r7 15s linear infinite}
+@keyframes r8{0%{opacity:0}51.11%{opacity:0}51.12%{opacity:1}56.67%{opacity:1}56.68%{opacity:0}100%{opacity:0}}
+.r8{animation:r8 15s linear infinite}
+@keyframes r9{0%{opacity:0}56.67%{opacity:0}56.68%{opacity:1}62.22%{opacity:1}62.23%{opacity:0}100%{opacity:0}}
+.r9{animation:r9 15s linear infinite}
+@keyframes r10{0%{opacity:0}62.22%{opacity:0}62.23%{opacity:1}67.78%{opacity:1}67.79%{opacity:0}100%{opacity:0}}
+.r10{animation:r10 15s linear infinite}
+@keyframes r11{0%{opacity:0}67.78%{opacity:0}67.79%{opacity:1}73.33%{opacity:1}73.34%{opacity:0}100%{opacity:0}}
+.r11{animation:r11 15s linear infinite}
+@keyframes r12{0%{opacity:0}73.33%{opacity:0}73.34%{opacity:1}96.67%{opacity:1}96.68%{opacity:0}100%{opacity:0}}
+.r12{animation:r12 15s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.motion{display:none}.still{display:inline}}
+</style>
+<text x="0" y="32" font-size="32" fill="#f0f6fc" class="b">1つ弱いだけで、39%早く終わる</text>
+<text x="0" y="60" font-size="16" fill="#a3adb8">6つのうち1つだけ、容量が60%のとき</text>
+<path d="M42.8 100V92H101.2v8M118.8 100V92H155.2v8M172.8 100V92H209.2v8M226.8 100V92H263.2v8M280.8 100V92H317.2v8" fill="none" stroke="#a3adb8" stroke-width="3"/>
+<g transform="translate(12 240) scale(1 -1)"><rect class="weak" width="44" height="140" fill="#ff6b7f" opacity=".9" transform="scale(1 0.002)"/></g>
+<rect x="12" y="100" width="44" height="140" rx="3" fill="none" stroke="#ff6b7f" stroke-width="2"/>
+<g transform="translate(88 240) scale(1 -1)"><rect class="good" width="44" height="140" fill="#a3adb8" opacity=".55" transform="scale(1 0.401)"/></g>
+<rect x="88" y="100" width="44" height="140" rx="3" fill="none" stroke="#a3adb8" stroke-width="2"/>
+<g transform="translate(142 240) scale(1 -1)"><rect class="good" width="44" height="140" fill="#a3adb8" opacity=".55" transform="scale(1 0.401)"/></g>
+<rect x="142" y="100" width="44" height="140" rx="3" fill="none" stroke="#a3adb8" stroke-width="2"/>
+<g transform="translate(196 240) scale(1 -1)"><rect class="good" width="44" height="140" fill="#a3adb8" opacity=".55" transform="scale(1 0.401)"/></g>
+<rect x="196" y="100" width="44" height="140" rx="3" fill="none" stroke="#a3adb8" stroke-width="2"/>
+<g transform="translate(250 240) scale(1 -1)"><rect class="good" width="44" height="140" fill="#a3adb8" opacity=".55" transform="scale(1 0.401)"/></g>
+<rect x="250" y="100" width="44" height="140" rx="3" fill="none" stroke="#a3adb8" stroke-width="2"/>
+<g transform="translate(304 240) scale(1 -1)"><rect class="good" width="44" height="140" fill="#a3adb8" opacity=".55" transform="scale(1 0.401)"/></g>
+<rect x="304" y="100" width="44" height="140" rx="3" fill="none" stroke="#a3adb8" stroke-width="2"/>
+<text x="34" y="261.6" font-size="16" fill="#ff6b7f" text-anchor="middle" class="b">弱いセル</text>
+<text x="218" y="261.6" font-size="16" fill="#a3adb8" text-anchor="middle">ほかの5つ</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b still">0%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b still">40%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r0" opacity="0">100%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r0" opacity="0">100%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r1" opacity="0">92%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r1" opacity="0">95%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r2" opacity="0">83%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r2" opacity="0">90%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r3" opacity="0">75%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r3" opacity="0">85%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r4" opacity="0">67%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r4" opacity="0">80%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r5" opacity="0">58%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r5" opacity="0">75%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r6" opacity="0">50%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r6" opacity="0">70%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r7" opacity="0">42%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r7" opacity="0">65%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r8" opacity="0">33%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r8" opacity="0">60%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r9" opacity="0">25%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r9" opacity="0">55%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r10" opacity="0">17%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r10" opacity="0">50%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r11" opacity="0">8%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r11" opacity="0">45%</text>
+<text x="34" y="284" font-size="17.6" fill="#ff6b7f" text-anchor="middle" class="b motion r12">0%</text>
+<text x="218" y="284" font-size="17.6" fill="#f0f6fc" text-anchor="middle" class="b motion r12">40%</text>
+<path d="M442 247.2h-5" stroke="#a3adb8"/>
+<text x="434" y="252.8" font-size="16" fill="#a3adb8" text-anchor="end">10.5V</text>
+<path d="M442 185.6h-5" stroke="#a3adb8"/>
+<text x="434" y="191.2" font-size="16" fill="#a3adb8" text-anchor="end">11.5V</text>
+<path d="M442 124h-5" stroke="#a3adb8"/>
+<text x="434" y="129.6" font-size="16" fill="#a3adb8" text-anchor="end">12.5V</text>
+<path d="M442 278h388" stroke="#a3adb8"/>
+<path d="M442 278v5" stroke="#a3adb8"/>
+<text x="442" y="302" font-size="16" fill="#a3adb8" text-anchor="middle">0分</text>
+<path d="M558.4 278v5" stroke="#a3adb8"/>
+<text x="558.4" y="302" font-size="16" fill="#a3adb8" text-anchor="middle">60分</text>
+<path d="M674.8 278v5" stroke="#a3adb8"/>
+<text x="674.8" y="302" font-size="16" fill="#a3adb8" text-anchor="middle">120分</text>
+<path d="M830 278v5" stroke="#a3adb8"/>
+<text x="834" y="302" font-size="16" fill="#a3adb8" text-anchor="end">200分</text>
+<path d="M442 247.2h388" stroke="#a3adb8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="446" y="265.6" font-size="16" fill="#a3adb8">ここで終わり</text>
+<path d="M442 136.6L560.3 156.2L614.7 165.8L661.2 174.4L698.1 181.6L729.1 188.2L752.4 193.7L771.8 199.2L785.4 204.1L795.1 208.8L802.8 214L808.7 219.6L812.5 224.9L816.4 232.8L818.4 238.5L820.3 246.1L822.2 257" fill="none" stroke="#f0f6fc" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/>
+<path d="M442 136.6L461.4 140.1L480.8 143.6L500.2 147.2L519.6 150.8L539 154.5L558.4 158.2L577.8 162L597.2 165.9L616.6 169.9L636 174.3L655.4 179.4L669 187.5L670.9 191.4L672.9 201L674.8 278" fill="none" stroke="#ff6b7f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".28"/>
+<path class="pack-line" d="M442 136.6L461.4 140.1L480.8 143.6L500.2 147.2L519.6 150.8L539 154.5L558.4 158.2L577.8 162L597.2 165.9L616.6 169.9L636 174.3L655.4 179.4L669 187.5L670.9 191.4L672.9 201L674.8 278" fill="none" stroke="#ff6b7f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="324.7 9999"/>
+<circle class="motion pack-dot" r="6" fill="#ff6b7f" transform="translate(674.8 278)"/>
+<text x="666.8" y="216.4" font-size="16" fill="#ff6b7f" text-anchor="end" class="b">120分で終わり</text>
+<text x="830" y="157.9" font-size="16" fill="#f0f6fc" text-anchor="end">全部健康なら196分</text>
+<text x="442" y="112" font-size="16" fill="#a3adb8">端子電圧</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b still">9.70V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="still">10Aで120分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r0" opacity="0">12.30V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r0" opacity="0">10Aで0分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r1" opacity="0">12.24V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r1" opacity="0">10Aで10分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r2" opacity="0">12.18V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r2" opacity="0">10Aで20分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r3" opacity="0">12.12V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r3" opacity="0">10Aで30分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r4" opacity="0">12.07V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r4" opacity="0">10Aで40分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r5" opacity="0">12.01V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r5" opacity="0">10Aで50分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r6" opacity="0">11.94V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r6" opacity="0">10Aで60分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r7" opacity="0">11.88V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r7" opacity="0">10Aで70分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r8" opacity="0">11.82V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r8" opacity="0">10Aで80分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r9" opacity="0">11.75V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r9" opacity="0">10Aで90分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r10" opacity="0">11.68V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r10" opacity="0">10Aで100分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r11" opacity="0">11.60V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r11" opacity="0">10Aで110分</text>
+<text x="512.4" y="112" font-size="20" fill="#f0f6fc" class="b motion r12">9.70V</text>
+<text x="830" y="112" font-size="16" fill="#a3adb8" text-anchor="end" class="motion r12">10Aで120分</text>
+</svg>
