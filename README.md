@@ -5,9 +5,10 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
 
 <a href="https://harukikiya.github.io/pbacid-lab/simulator.html"><picture><source media="(min-width: 544px) and (max-width: 767px), (min-width: 861px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/relax-narrow-dark.svg"><img src="docs/readme/relax-narrow-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 543px), (min-width: 768px) and (max-width: 860px), (min-width: 1131px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/relax-mid-dark.svg"><img src="docs/readme/relax-mid-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 1130px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/relax-wide-dark.svg"><img src="docs/readme/relax-wide-light.svg" width="100%" align="absbottom" alt="動く図。左は極板2枚のあいだの硫酸の濃さ、右は端子電圧。10Aを30分流して止めると、電圧は12.14Vから12.41Vへ、53分かけてゆっくり戻る。"></picture></a>
 
-10Aを30分流して止めると、端子電圧は12.07Vから12.14Vへ跳ね上がる。そこから落ち着く先（OCV）の
-12.41Vにほぼ戻るまで、53分かかる。そのあいだに、極板のあいだの硫酸のむらは左右にならされ、
-上下の差は残る。どれも教育用モデルの計算で、実測ではない。
+10Aを30分流して止めると、端子電圧は12.07Vから12.14Vへ跳ね上がる。
+そこから落ち着く先（OCV）の12.41Vにほぼ戻るまで、53分かかる。
+そのあいだに、極板のあいだの硫酸のむらは左右にならされ、上下の差は残る。
+どれも教育用モデルの計算で、実測ではない。
 
 **触ってみる**: [3Dシミュレーター](https://harukikiya.github.io/pbacid-lab/simulator.html) ／
 [6つの現象](https://harukikiya.github.io/pbacid-lab/patterns.html) ／ [WebGPUで見る](https://harukikiya.github.io/pbacid-lab/gpu/index.html) ／
@@ -26,8 +27,8 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
 - 電圧は `cell.rs`、硫酸の濃さは `volume.rs`（奥行き1マスの断面）で計算した。
   描くのは `crates/pbacid-core/examples/readme_figures/`。
 - 図の横幅は、実際の極板のあいだよりずっと広げてある。
-- 電圧の戻りと左右のむらが同じくらいの速さで落ち着くのは、モデルがどちらにも時定数15分を
-  置いているため。実物の戻り方が、硫酸のむらだけで決まるとは限らない。
+- 電圧の戻りと左右のむらが同じくらいの速さで落ち着くのは、モデルがどちらにも時定数15分を置いているため。
+  実物の戻り方が、硫酸のむらだけで決まるとは限らない。
 - `web/simulator.html` は、濃さの差に合わせて時定数を伸ばすので、戻るまでがもう少し長い。
 
 </details>
@@ -54,9 +55,10 @@ Rustコア＋WebGPUシミュレーターの学習プロジェクト。
 
 <a href="https://harukikiya.github.io/pbacid-lab/patterns.html"><picture><source media="(min-width: 544px) and (max-width: 767px), (min-width: 861px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/weak-cell-narrow-dark.svg"><img src="docs/readme/weak-cell-narrow-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 543px), (min-width: 768px) and (max-width: 860px), (min-width: 1131px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/weak-cell-mid-dark.svg"><img src="docs/readme/weak-cell-mid-light.svg" width="100%" align="absbottom" alt=""></picture><picture><source media="(max-width: 1130px)" srcset="docs/readme/hide.svg" width="0" height="0"><source media="(prefers-color-scheme: dark)" srcset="docs/readme/weak-cell-wide-dark.svg"><img src="docs/readme/weak-cell-wide-light.svg" width="100%" align="absbottom" alt="動く図。左は6つのセルの残量、右は端子電圧。容量60%のセルが1つあると120分で終わり、全部健康なら196分もつ。"></picture></a>
 
-「弱いセル」の例。6つのうち1つだけ容量が60%だと、10Aを流し続けて120分で終わる。全部健康なら
-196分なので、39%短い。ほかの5つには残り40%あるのに、もう使えない。終わる30分前でも、健康な
-電池との電圧の差は0.06Vしかなく、端子電圧だけでは気づきにくい（計算は `patterns/weak_cell.rs`）。
+「弱いセル」の例。6つのうち1つだけ容量が60%だと、10Aを流し続けて120分で終わる。
+全部健康なら196分なので、39%短い。ほかの5つには残り40%あるのに、もう使えない。
+終わる30分前でも、健康な電池との電圧の差は0.06Vしかなく、端子電圧だけでは気づきにくい。
+計算は `patterns/weak_cell.rs`。
 
 ## 構成
 
@@ -156,8 +158,8 @@ rustup target add wasm32-unknown-unknown
   別の仮定として残した。始動の測定は、充電については何も言わないため。
 - `web/measured.html` と `web/spread.html` は、Rustで計算した数字を描くだけ。式は書かず、数字は
   `measured_page` と `spread_page` の出力で置きかえる。ずれたらテストが失敗する。
-- このREADMEの図と、図のそばの文の数字も、Rustの計算から作る。式を変えたら `readme_figures` で
-  作り直す。ずれたらテスト（`tests/readme_figures.rs`）が失敗する。
+- このREADMEの図と、図のそばの文の数字も、Rustの計算から作る。式を変えたら `readme_figures` で作り直す。
+  ずれたらテスト（`tests/readme_figures.rs`）が失敗する。
 - `measured/spread.rs` で振る幅は、係数を合わせるのに使った30回、流す前の電圧、文献だけから
   決める。比べる相手（流した後の電圧）に合うように幅を動かさない。容量の±10%だけは仮定。
 - Rustコアはゼロ依存を維持する方針（学習しやすさ・将来のWASM化のため）。
